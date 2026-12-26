@@ -129,6 +129,15 @@ enum ColoringMode: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
+    /// Short label for segmented controls on compact screens.
+    var shortName: String {
+        switch self {
+        case .paths: "Paths"
+        case .palette: "Slices"
+        case .intensity: "Intensity"
+        }
+    }
+
     /// The SF Symbol the coloring button wears for this choice.
     var symbol: String {
         switch self {
@@ -141,6 +150,12 @@ enum ColoringMode: String, CaseIterable, Identifiable {
 
 extension Palette {
     static let all: [Palette] = [.mondrian, .kandinsky, .malevich, .bauhaus, .blueprint]
+
+    /// Unique non-neutral slice colors in palette order, for swatch previews.
+    var accentColors: [Color] {
+        var seen: Set<Color> = []
+        return slices.filter { !$0.isNeutral && seen.insert($0.color).inserted }.map(\.color)
+    }
 
     /// The hue the iteration-intensity coloring mode modulates.
     var intensityBase: Color {
