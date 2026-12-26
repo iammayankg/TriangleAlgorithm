@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Triangulography — Interactive Triangle Algorithm</title>
+  <meta name="description" content="Explore Kalantari's Triangle Algorithm through interactive geometric art on iOS.">
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #ffffff;
+      --surface: #f7f7f5;
+      --text: #161616;
+      --muted: #5a5a58;
+      --border: #e4e3de;
+      --accent: #0071e3;
+      --red: #de0000;
+      --yellow: #facc00;
+      --blue: #214f94;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #111113;
+        --surface: #1b1b1f;
+        --text: #f3f3f1;
+        --muted: #a1a1a6;
+        --border: #2c2c30;
+        --accent: #2997ff;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+      -webkit-font-smoothing: antialiased;
+    }
+    .mondrian-bar {
+      display: grid;
+      grid-template-columns: 3fr 2fr 1.5fr 3.5fr;
+      height: 6px;
+      width: 100%;
+    }
+    .mondrian-bar span:nth-child(1) { background: var(--red); }
+    .mondrian-bar span:nth-child(2) { background: var(--yellow); }
+    .mondrian-bar span:nth-child(3) { background: var(--blue); }
+    .mondrian-bar span:nth-child(4) { background: var(--text); }
+    main {
+      max-width: 720px;
+      margin: 0 auto;
+      padding: 48px 24px 72px;
+    }
+    nav {
+      display: flex;
+      gap: 20px;
+      flex-wrap: wrap;
+      margin-bottom: 40px;
+      font-size: 0.95rem;
+    }
+    nav a {
+      color: var(--muted);
+      text-decoration: none;
+    }
+    nav a:hover, nav a[aria-current="page"] {
+      color: var(--text);
+      font-weight: 600;
+    }
+    h1 {
+      font-size: clamp(2.1rem, 5vw, 2.8rem);
+      line-height: 1.15;
+      letter-spacing: -0.025em;
+      margin: 0 0 14px;
+    }
+    .lead {
+      font-size: 1.12rem;
+      color: var(--muted);
+      margin: 0 0 32px;
+    }
+    .links {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 36px;
+    }
+    .btn {
+      display: inline-block;
+      padding: 11px 18px;
+      border-radius: 999px;
+      font-weight: 600;
+      text-decoration: none;
+      font-size: 0.95rem;
+      border: 1px solid var(--border);
+      color: var(--text);
+      background: var(--surface);
+    }
+    .btn.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #ffffff;
+    }
+    footer {
+      margin-top: 48px;
+      padding-top: 20px;
+      border-top: 1px solid var(--border);
+      color: var(--muted);
+      font-size: 0.9rem;
+    }
+  </style>
+</head>
+<body>
+  <div class="mondrian-bar" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+  <main>
+    <nav aria-label="Primary">
+      <a href="./" aria-current="page">Triangulography</a>
+      <a href="./privacy.html">Privacy Policy</a>
+      <a href="./support.html">Support</a>
+    </nav>
+
+    <h1>Triangulography</h1>
+    <p class="lead">
+      An interactive iOS visualization of Bahman Kalantari's Triangle Algorithm — turning convex-hull geometry into Mondrian-inspired compositions, step-by-step proofs, and iteration heatmaps.
+    </p>
+
+    <div class="links">
+      <a class="btn primary" href="./privacy.html">Privacy Policy</a>
+      <a class="btn" href="./support.html">Support &amp; FAQ</a>
+      <a class="btn" href="https://github.com/iammayankg/TriangleAlgorithm">View on GitHub</a>
+    </div>
+
+    <footer>
+      Triangulography collects no personal data and runs 100% on-device.
+    </footer>
+  </main>
+</body>
+</html>
