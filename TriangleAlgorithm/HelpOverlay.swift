@@ -151,8 +151,8 @@ struct GuideSheet: View {
                 .font(.headline)
             if useStoryIcons {
                 legendRow(icon: "building.2.fill", tint: Color(red: 0.23, green: 0.37, blue: 0.55), text: "High-rise buildings — hull vertices S (tap to select, drag to move)")
-                legendRow(icon: "face.smiling.inverse", tint: Color(red: 0.24, green: 0.70, blue: 0.26), text: "Green Goblin — target point p (drag anywhere)")
-                legendRow(icon: "figure.run", tint: Color(red: 0.87, green: 0.12, blue: 0.16), text: "Spider-Man — starting & moving iterates inside the hull")
+                legendRow(icon: "face.smiling.inverse", tint: Color(red: 0.24, green: 0.70, blue: 0.26), text: "Villain — target point p (drag anywhere)")
+                legendRow(icon: "figure.run", tint: Color(red: 0.87, green: 0.12, blue: 0.16), text: "Skyline hero — starting & moving iterates inside the hull")
             } else {
                 legendRow(icon: "circle.fill", tint: palette.vertex, text: "Solid dots — hull vertices S (tap to select, drag to move)")
                 legendRow(icon: "target", tint: palette.target, text: "Bullseye dot — target point p (drag anywhere)")
@@ -240,9 +240,9 @@ struct GuideSheet: View {
                 .font(.headline)
             Text("Triangulography is based on Kalantari's Triangle Algorithm, which answers a fundamental geometric question: does a given point p lie in the convex hull of a set of n points v₁, v₂, …, vₙ?")
             Text("To picture the convex hull, imagine hammering a nail into a flat board at each point and stretching a rubber band around all of them. When you let go, the band wraps snugly around the outermost nails. The band and the entire region inside it form the convex hull.")
-            Text("Now imagine that p is a villain's location and p′ is Spider-Man's current position inside the hull. Spider-Man cannot move directly toward the villain. Instead, he must use one of the given points as a pivot: a point v qualifies as a pivot if its distance from p′ is at least its distance from p.")
-            Text("Once he chooses a pivot v, Spider-Man shoots a web to it and pulls himself along the line segment from p′ to v, stopping at the point closest to the villain. This becomes his new position, and the process repeats.")
-            Text("If the villain lies inside the convex hull, Spider-Man gets arbitrarily close to him. If at any stage no valid pivot exists, his current position becomes a witness proving the villain lies outside the hull — and the orthogonal bisector between witness and target strictly separates them.")
+            Text("Now imagine that p is a villain's location and p′ is a skyline hero's current position inside the hull. The hero cannot move directly toward the villain. Instead, they must use one of the given points as a pivot: a point v qualifies as a pivot if its distance from p′ is at least its distance from p.")
+            Text("Once they choose a pivot v, the hero anchors a line to it and pulls themselves along the segment from p′ to v, stopping at the point closest to the villain. This becomes their new position, and the process repeats.")
+            Text("If the villain lies inside the convex hull, the hero gets arbitrarily close to them. If at any stage no valid pivot exists, the current position becomes a witness proving the villain lies outside the hull — and the orthogonal bisector between witness and target strictly separates them.")
             Text("Near a facet, classic toward steps can zig-zag between two corners. Under Algorithm, you can compare remedies from the literature: the midpoint heuristic, away-step Frank–Wolfe, pairwise MDM transfers, and guarded block transfers.")
         }
         .font(.callout)

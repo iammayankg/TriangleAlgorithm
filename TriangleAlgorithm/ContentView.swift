@@ -572,8 +572,8 @@ struct ContentView: View {
     /// Shows the compact membership verdict pill beneath the top bar.
     /// On by default so the core inside/outside answer is always readable.
     @AppStorage("showVerdict") private var showVerdict = true
-    /// Represents hull points as high-rise buildings, target p as Green Goblin,
-    /// and iterates as Spider-Man.
+    /// Represents hull points as high-rise buildings, target p as the villain,
+    /// and iterates as the skyline hero.
     @AppStorage("useStoryIcons") private var useStoryIcons = false
 
     /// The iterate layout a coloring opens with — the single source for the
@@ -3156,7 +3156,7 @@ struct ContentView: View {
             && (mode == .basic || (mode == .paths && coloringMode != .intensity))
     }
 
-    private func spideyHasCaughtGoblin(at progress: Double) -> Bool {
+    private func heroHasCaughtVillain(at progress: Double) -> Bool {
         guard drawsStoryTrajectories, queryPoint != nil else { return false }
         return trajectories.contains { trajectory in
             trajectory.outcome == .converged && progress >= Double(max(trajectory.points.count - 1, 0))
@@ -3172,7 +3172,7 @@ struct ContentView: View {
         } else {
             progress = .infinity
         }
-        let spideyWon = spideyHasCaughtGoblin(at: progress)
+        let heroWon = heroHasCaughtVillain(at: progress)
         switch mode {
         case .paths:
             switch coloringMode {
@@ -3206,9 +3206,9 @@ struct ContentView: View {
         }
         drawStartPoints(in: &context)
         drawHullPoints(in: &context)
-        drawQueryPoint(in: &context, spideyWon: spideyWon)
+        drawQueryPoint(in: &context, heroWon: heroWon)
         if drawsStoryTrajectories {
-            drawStoryTrajectoryIcons(in: &context, upTo: progress, spideyWon: spideyWon)
+            drawStoryTrajectoryIcons(in: &context, upTo: progress, heroWon: heroWon)
         }
     }
 
@@ -3397,9 +3397,9 @@ struct ContentView: View {
                     context.stroke(Path(ellipseIn: ring), with: .color(palette.line.opacity(0.35)), lineWidth: 2)
                 }
                 // Once a run is active, `drawStoryTrajectoryIcons` fades the
-                // starting iterate naturally as Spider-Man swings away from it.
+                // starting iterate naturally as the hero swings away from it.
                 if !drawsStoryTrajectories || isDragging {
-                    StoryIcons.drawSpiderMan(at: point, radius: r, outlineColor: palette.background, in: &context)
+                    StoryIcons.drawHero(at: point, radius: r, outlineColor: palette.background, in: &context)
                 }
                 if mode == .basic {
                     let label = Text("I")
@@ -3504,28 +3504,28 @@ struct ContentView: View {
         }
     }
 
-    private func drawQueryPoint(in context: inout GraphicsContext, spideyWon: Bool = false) {
+    private func drawQueryPoint(in context: inout GraphicsContext, heroWon: Bool = false) {
         guard let p = queryPoint else { return }
         let isDragging = activeDrag == .query
         if useStoryIcons {
             let r = StoryIcons.iconRadius(for: pointMarkerSize, isDragging: isDragging)
             if isDragging {
-                let haloRadius = spideyWon ? r * 2.15 : (r + 13)
+                let haloRadius = heroWon ? r * 2.15 : (r + 13)
                 let halo = CGRect(x: p.x - haloRadius, y: p.y - haloRadius,
                                   width: haloRadius * 2, height: haloRadius * 2)
-                context.fill(Path(ellipseIn: halo), with: .color((spideyWon ? Color.orange : Color.green).opacity(0.16)))
-                context.stroke(Path(ellipseIn: halo), with: .color((spideyWon ? Color.orange : Color.green).opacity(0.5)), lineWidth: 1.5)
+                context.fill(Path(ellipseIn: halo), with: .color((heroWon ? Color.orange : Color.green).opacity(0.16)))
+                context.stroke(Path(ellipseIn: halo), with: .color((heroWon ? Color.orange : Color.green).opacity(0.5)), lineWidth: 1.5)
             }
-            // When Spider-Man has landed on Green Goblin, `drawStoryTrajectoryIcons`
-            // draws the comic BANG starburst with Spider-Man triumphantly on top.
-            if !spideyWon {
-                StoryIcons.drawGreenGoblin(at: p, radius: r, outlineColor: palette.background, in: &context)
+            // When the hero has landed on the villain, `drawStoryTrajectoryIcons`
+            // draws the comic BANG starburst with the hero triumphantly on top.
+            if !heroWon {
+                StoryIcons.drawVillain(at: p, radius: r, outlineColor: palette.background, in: &context)
             }
             if mode == .basic {
                 let label = Text("p")
                     .font(.footnote.bold())
                     .foregroundStyle(palette.line)
-                let offset = spideyWon ? r * 1.95 : r
+                let offset = heroWon ? r * 1.95 : r
                 context.draw(label, at: CGPoint(x: p.x + offset + 8, y: p.y - offset - 4))
             }
             return
@@ -3577,7 +3577,7 @@ struct ContentView: View {
 
             let fullyRevealed = progress >= Double(points.count - 1)
 
-            // Glowing tip while the trace is still moving (Spider-Man theme icons
+            // Glowing tip while the trace is still moving (Skyline Hero icons
             // render their fading trail and active/final icons on top in
             // `drawStoryTrajectoryIcons`).
             if !useStoryIcons, !fullyRevealed, let tip {
@@ -3616,20 +3616,20 @@ struct ContentView: View {
         }
     }
 
-    /// Topmost Spider-Man pass for active and completed runs:
-    /// 1. Gradually fading Spidey afterimages across the most recent past iterations.
-    /// 2. Spider-Man always drawn at full opacity in his current or final position.
-    /// 3. A comic "BANG!" starburst with Spider-Man triumphantly on top whenever
-    ///    he lands on Green Goblin.
+    /// Topmost Skyline Hero pass for active and completed runs:
+    /// 1. Gradually fading hero afterimages across the most recent past iterations.
+    /// 2. The hero always drawn at full opacity in the current or final position.
+    /// 3. A comic "BANG!" starburst with the hero triumphantly on top whenever
+    ///    the hero lands on the villain.
     private func drawStoryTrajectoryIcons(
         in context: inout GraphicsContext,
         upTo progress: Double,
-        spideyWon: Bool
+        heroWon: Bool
     ) {
         let baseRadius = StoryIcons.iconRadius(for: pointMarkerSize)
         let trailWindow: Double = 6.5
 
-        // Pass 1: Gradually fading Spidey icons from the last iterations.
+        // Pass 1: Gradually fading hero icons from the last iterations.
         for trajectory in trajectories {
             let points = trajectory.points
             guard points.count > 1 else { continue }
@@ -3649,7 +3649,7 @@ struct ContentView: View {
 
                 let pt = points[i]
                 // Avoid stacking muddy duplicates when converging steps bunch together.
-                let minGapFromTip = baseRadius * (spideyWon && trajectory.outcome == .converged ? 1.15 : 0.65)
+                let minGapFromTip = baseRadius * (heroWon && trajectory.outcome == .converged ? 1.15 : 0.65)
                 if distance(pt, currentPos) < minGapFromTip { continue }
                 if distance(pt, lastDrawnPoint) < baseRadius * 0.60 { continue }
 
@@ -3670,7 +3670,7 @@ struct ContentView: View {
             for ghost in ghostsToDraw.reversed() {
                 context.drawLayer { layer in
                     layer.opacity = ghost.opacity
-                    StoryIcons.drawSpiderMan(
+                    StoryIcons.drawHero(
                         at: ghost.point,
                         radius: ghost.radius,
                         outlineColor: palette.background,
@@ -3680,14 +3680,14 @@ struct ContentView: View {
             }
         }
 
-        // Pass 2: Current / final Spider-Man icon (always visible at 100% opacity).
+        // Pass 2: Current / final hero icon (always visible at 100% opacity).
         for trajectory in trajectories {
             let points = trajectory.points
             guard let last = points.last else { continue }
             let fullyRevealed = progress >= Double(points.count - 1)
 
             if !fullyRevealed, let tip = partialPolyline(points, upTo: progress).1 {
-                StoryIcons.drawSpiderMan(
+                StoryIcons.drawHero(
                     at: tip,
                     radius: baseRadius,
                     outlineColor: palette.background,
@@ -3696,7 +3696,7 @@ struct ContentView: View {
             } else {
                 switch trajectory.outcome {
                 case .converged:
-                    // Rendered once at Green Goblin's position with the Victory Bang below.
+                    // Rendered once at the villain's position with the Victory Bang below.
                     if queryPoint == nil {
                         StoryIcons.drawVictoryBang(
                             at: last,
@@ -3706,7 +3706,7 @@ struct ContentView: View {
                         )
                     }
                 case .witness:
-                    StoryIcons.drawSpiderMan(
+                    StoryIcons.drawHero(
                         at: last,
                         radius: baseRadius,
                         outlineColor: palette.background,
@@ -3724,7 +3724,7 @@ struct ContentView: View {
                     let ring = CGRect(x: last.x - ringR, y: last.y - ringR,
                                       width: ringR * 2, height: ringR * 2)
                     context.stroke(Path(ellipseIn: ring), with: .color(palette.line.opacity(0.6)), lineWidth: 2)
-                    StoryIcons.drawSpiderMan(
+                    StoryIcons.drawHero(
                         at: last,
                         radius: baseRadius,
                         outlineColor: palette.background,
@@ -3734,8 +3734,8 @@ struct ContentView: View {
             }
         }
 
-        // Pass 3: Victory Bang with Spider-Man on top when he lands on Green Goblin!
-        if spideyWon, let p = queryPoint {
+        // Pass 3: Victory Bang with the hero on top upon catching the villain!
+        if heroWon, let p = queryPoint {
             let r = StoryIcons.iconRadius(for: pointMarkerSize, isDragging: activeDrag == .query)
             StoryIcons.drawVictoryBang(
                 at: p,

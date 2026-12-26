@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// Custom vector canvas icons for the Spider-Man / Triangle Algorithm metaphor:
-/// high-rise buildings for the hull vertices S, Green Goblin for the target p,
-/// and Spider-Man for the moving iterates. Drawn directly with `GraphicsContext`
+/// Custom vector canvas icons for the Skyline Hero / Triangle Algorithm metaphor:
+/// high-rise buildings for the hull vertices S, the villain for the target p,
+/// and the skyline hero for the moving iterates. Drawn directly with `GraphicsContext`
 /// paths so they stay razor-sharp at up to 8× poster export resolution.
 enum StoryIcons {
     /// Visual radius scaled from the user's `pointMarkerSize` setting so facial
@@ -109,21 +109,21 @@ enum StoryIcons {
                        style: StrokeStyle(lineWidth: max(1.4, r * 0.12), lineCap: .round))
     }
 
-    // MARK: - Green Goblin face (target point p)
+    // MARK: - Villain face (target point p)
 
-    static func drawGreenGoblin(
+    static func drawVillain(
         at center: CGPoint,
         radius r: CGFloat,
         outlineColor: Color,
         in context: inout GraphicsContext
     ) {
-        let goblinGreen = Color(red: 0.24, green: 0.70, blue: 0.26)
+        let villainGreen = Color(red: 0.24, green: 0.70, blue: 0.26)
         let darkGreen = Color(red: 0.14, green: 0.45, blue: 0.17)
         let hoodPurple = Color(red: 0.49, green: 0.18, blue: 0.68)
         let darkPurple = Color(red: 0.30, green: 0.10, blue: 0.45)
         let eyeYellow = Color(red: 1.0, green: 0.86, blue: 0.10)
 
-        // Pointed goblin ears.
+        // Pointed ears.
         var ears = Path()
         ears.move(to: CGPoint(x: center.x - 0.62 * r, y: center.y - 0.10 * r))
         ears.addLine(to: CGPoint(x: center.x - 1.08 * r, y: center.y - 0.32 * r))
@@ -135,7 +135,7 @@ enum StoryIcons {
         ears.addLine(to: CGPoint(x: center.x + 0.64 * r, y: center.y + 0.22 * r))
         ears.closeSubpath()
 
-        // Tapered angular goblin face.
+        // Tapered angular villain face.
         var face = Path()
         face.move(to: CGPoint(x: center.x - 0.72 * r, y: center.y - 0.24 * r))
         face.addQuadCurve(to: CGPoint(x: center.x, y: center.y - 0.46 * r),
@@ -172,10 +172,10 @@ enum StoryIcons {
         context.stroke(hood, with: .color(outlineColor), style: StrokeStyle(lineWidth: haloWidth, lineJoin: .round))
 
         // Fill ears, face, and purple hood.
-        context.fill(ears, with: .color(goblinGreen))
+        context.fill(ears, with: .color(villainGreen))
         context.stroke(ears, with: .color(darkGreen), style: StrokeStyle(lineWidth: max(1, r * 0.08), lineJoin: .round))
 
-        context.fill(face, with: .color(goblinGreen))
+        context.fill(face, with: .color(villainGreen))
         context.stroke(face, with: .color(darkGreen), style: StrokeStyle(lineWidth: max(1.1, r * 0.09), lineJoin: .round))
 
         context.fill(hood, with: .color(hoodPurple))
@@ -221,9 +221,9 @@ enum StoryIcons {
                        style: StrokeStyle(lineWidth: max(1.6, r * 0.14), lineCap: .round, dash: [max(1.5, r * 0.16), max(1, r * 0.07)]))
     }
 
-    // MARK: - Spider-Man face (iterate)
+    // MARK: - Skyline Hero mask (iterate)
 
-    static func drawSpiderMan(
+    static func drawHero(
         at center: CGPoint,
         radius r: CGFloat,
         outlineColor: Color,
@@ -233,7 +233,7 @@ enum StoryIcons {
         let maskDarkRed = Color(red: 0.45, green: 0.05, blue: 0.08)
         let webInk = Color(red: 0.10, green: 0.08, blue: 0.10)
 
-        // Classic tapered Spider-Man mask silhouette.
+        // Tapered masked hero silhouette.
         var head = Path()
         head.move(to: CGPoint(x: center.x, y: center.y - 0.96 * r))
         head.addCurve(
@@ -263,7 +263,7 @@ enum StoryIcons {
         context.stroke(head, with: .color(outlineColor), style: StrokeStyle(lineWidth: haloWidth, lineJoin: .round))
         context.fill(head, with: .color(maskRed))
 
-        // Webbing clipped inside the mask.
+        // Radial mask pattern clipped inside the mask.
         context.drawLayer { layer in
             layer.clip(to: head)
             let nose = CGPoint(x: center.x, y: center.y - 0.04 * r)
@@ -284,7 +284,7 @@ enum StoryIcons {
 
         context.stroke(head, with: .color(maskDarkRed), lineWidth: max(1.1, r * 0.09))
 
-        // Iconic large white Spider-Man eye lenses with bold black rims.
+        // Large white angled eye lenses with bold black rims.
         var leftEye = Path()
         leftEye.move(to: CGPoint(x: center.x - 0.12 * r, y: center.y + 0.12 * r))
         leftEye.addQuadCurve(to: CGPoint(x: center.x - 0.66 * r, y: center.y - 0.30 * r),
@@ -308,10 +308,10 @@ enum StoryIcons {
         context.stroke(rightEye, with: .color(webInk), style: StrokeStyle(lineWidth: rimWidth, lineJoin: .round))
     }
 
-    // MARK: - Victory Bang (Spider-Man catches Green Goblin)
+    // MARK: - Victory Bang (Hero catches Villain)
 
-    /// Comic-book starburst "BANG!" with Spider-Man triumphantly on top when an
-    /// iterate converges onto Green Goblin.
+    /// Comic-book starburst "BANG!" with the hero triumphantly on top when an
+    /// iterate converges onto the villain target.
     static func drawVictoryBang(
         at center: CGPoint,
         radius r: CGFloat,
@@ -366,8 +366,8 @@ enum StoryIcons {
                            style: StrokeStyle(lineWidth: max(1.5, r * 0.11), lineCap: .round))
         }
 
-        // Spider-Man victorious right on top of the bang!
-        drawSpiderMan(
+        // Skyline hero victorious right on top of the bang!
+        drawHero(
             at: center,
             radius: r * 1.06,
             outlineColor: Color(red: 1.0, green: 0.97, blue: 0.78),
@@ -375,7 +375,7 @@ enum StoryIcons {
         )
     }
 
-    /// Compact `✕` witness badge tucked onto the corner of Spider-Man's final
+    /// Compact `✕` witness badge tucked onto the corner of the hero's final
     /// icon when p lies outside the convex hull.
     static func drawWitnessBadge(
         at center: CGPoint,
@@ -434,21 +434,21 @@ enum StoryIcons {
     }
 }
 
-#Preview("Story Icons") {
+#Preview("Skyline Hero Icons") {
     Canvas { context, size in
         let row1Y = size.height * 0.28
         let spacing = size.width / 4
         StoryIcons.drawBuilding(at: CGPoint(x: spacing, y: row1Y), radius: 30, outlineColor: .white, in: &context)
-        StoryIcons.drawSpiderMan(at: CGPoint(x: spacing * 2, y: row1Y), radius: 30, outlineColor: .white, in: &context)
-        StoryIcons.drawGreenGoblin(at: CGPoint(x: spacing * 3, y: row1Y), radius: 30, outlineColor: .white, in: &context)
+        StoryIcons.drawHero(at: CGPoint(x: spacing * 2, y: row1Y), radius: 30, outlineColor: .white, in: &context)
+        StoryIcons.drawVillain(at: CGPoint(x: spacing * 3, y: row1Y), radius: 30, outlineColor: .white, in: &context)
 
         // Victory Bang + Witness final icon at large & canvas sizes.
         let row2Y = size.height * 0.52
         StoryIcons.drawVictoryBang(at: CGPoint(x: size.width * 0.34, y: row2Y), radius: 26, outlineColor: .white, in: &context)
-        StoryIcons.drawSpiderMan(at: CGPoint(x: size.width * 0.68, y: row2Y), radius: 26, outlineColor: .white, in: &context)
+        StoryIcons.drawHero(at: CGPoint(x: size.width * 0.68, y: row2Y), radius: 26, outlineColor: .white, in: &context)
         StoryIcons.drawWitnessBadge(at: CGPoint(x: size.width * 0.68, y: row2Y), iconRadius: 26, backgroundColor: .white, lineColor: .black, in: &context)
 
-        // Fading Spidey iteration trail leading into a canvas-size Victory Bang.
+        // Fading hero iteration trail leading into a canvas-size Victory Bang.
         let row3Y = size.height * 0.74
         let steps = 6
         let startX = size.width * 0.14
@@ -467,7 +467,7 @@ enum StoryIcons {
             let scale = 0.74 + 0.20 * t
             context.drawLayer { layer in
                 layer.opacity = alpha
-                StoryIcons.drawSpiderMan(at: pt, radius: 14 * scale, outlineColor: .white, in: &layer)
+                StoryIcons.drawHero(at: pt, radius: 14 * scale, outlineColor: .white, in: &layer)
             }
         }
         StoryIcons.drawVictoryBang(at: CGPoint(x: endX, y: row3Y), radius: 14, outlineColor: .white, in: &context)

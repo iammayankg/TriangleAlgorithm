@@ -341,12 +341,12 @@ struct CustomizePanel: View {
     private var canvasSections: some View {
         Section {
             Toggle(isOn: $useStoryIcons) {
-                Label("Spider-Man theme icons", systemImage: "building.2.fill")
+                Label("Skyline Hero icons", systemImage: "building.2.fill")
             }
         } header: {
             Text("Icons")
         } footer: {
-            Text("Shows hull vertices as high-rise buildings, the target p as Green Goblin, and iterates as Spider-Man.")
+            Text("Shows hull vertices as high-rise buildings, the target p as the villain, and iterates as the skyline hero.")
         }
 
         Section {
