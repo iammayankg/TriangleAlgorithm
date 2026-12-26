@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Support — Triangulography</title>
+  <meta name="description" content="Support and frequently asked questions for Triangulography.">
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #ffffff;
+      --surface: #f7f7f5;
+      --text: #161616;
+      --muted: #5a5a58;
+      --border: #e4e3de;
+      --accent: #0071e3;
+      --red: #de0000;
+      --yellow: #facc00;
+      --blue: #214f94;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #111113;
+        --surface: #1b1b1f;
+        --text: #f3f3f1;
+        --muted: #a1a1a6;
+        --border: #2c2c30;
+        --accent: #2997ff;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+      -webkit-font-smoothing: antialiased;
+    }
+    .mondrian-bar {
+      display: grid;
+      grid-template-columns: 3fr 2fr 1.5fr 3.5fr;
+      height: 6px;
+      width: 100%;
+    }
+    .mondrian-bar span:nth-child(1) { background: var(--red); }
+    .mondrian-bar span:nth-child(2) { background: var(--yellow); }
+    .mondrian-bar span:nth-child(3) { background: var(--blue); }
+    .mondrian-bar span:nth-child(4) { background: var(--text); }
+    main {
+      max-width: 720px;
+      margin: 0 auto;
+      padding: 48px 24px 72px;
+    }
+    nav {
+      display: flex;
+      gap: 20px;
+      flex-wrap: wrap;
+      margin-bottom: 32px;
+      font-size: 0.95rem;
+    }
+    nav a {
+      color: var(--muted);
+      text-decoration: none;
+    }
+    nav a:hover, nav a[aria-current="page"] {
+      color: var(--text);
+      font-weight: 600;
+    }
+    h1 {
+      font-size: clamp(1.9rem, 4vw, 2.4rem);
+      line-height: 1.2;
+      letter-spacing: -0.02em;
+      margin: 0 0 8px;
+    }
+    .subtitle {
+      color: var(--muted);
+      margin: 0 0 32px;
+      font-size: 0.95rem;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 20px 22px;
+      margin-bottom: 18px;
+    }
+    .card h2 {
+      font-size: 1.1rem;
+      margin: 0 0 8px;
+    }
+    .card p { margin: 0; }
+    a { color: var(--accent); }
+    footer {
+      margin-top: 48px;
+      padding-top: 20px;
+      border-top: 1px solid var(--border);
+      color: var(--muted);
+      font-size: 0.9rem;
+    }
+  </style>
+</head>
+<body>
+  <div class="mondrian-bar" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+  <main>
+    <nav aria-label="Primary">
+      <a href="./">Triangulography</a>
+      <a href="./privacy.html">Privacy Policy</a>
+      <a href="./support.html" aria-current="page">Support</a>
+    </nav>
+
+    <h1>Support</h1>
+    <p class="subtitle">Help &amp; feedback for Triangulography</p>
+
+    <div class="card">
+      <h2>Getting Started</h2>
+      <p>
+        Switch between <strong>Learn</strong> (step-by-step convex hull walkthrough on a triangle) and <strong>Studio</strong> (multi-trajectory compositions, Slices, Iteration Intensity, custom palettes, and high-resolution poster export). Tap the <strong>?</strong> button in the top bar anytime for the interactive Guide and Guided Tour.
+      </p>
+    </div>
+
+    <div class="card">
+      <h2>Saving Posters</h2>
+      <p>
+        After running a composition, tap the Share button in the top-right corner to choose 2&times;, 4&times;, or 8&times; export resolution and either share via the iOS share sheet or save directly to Photos.
+      </p>
+    </div>
+
+    <div class="card">
+      <h2>Report a Bug or Request a Feature</h2>
+      <p>
+        Found an issue or have an idea? Open a ticket on GitHub:
+        <a href="https://github.com/iammayankg/TriangleAlgorithm/issues">github.com/iammayankg/TriangleAlgorithm/issues</a>.
+      </p>
+    </div>
+
+    <footer>
+      <a href="./privacy.html">Privacy Policy</a> &middot; <a href="https://github.com/iammayankg/TriangleAlgorithm">GitHub Repository</a>
+    </footer>
+  </main>
+</body>
+</html>

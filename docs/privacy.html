@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Privacy Policy — Triangulography</title>
+  <meta name="description" content="Privacy Policy for the Triangulography iOS app.">
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #ffffff;
+      --surface: #f7f7f5;
+      --text: #161616;
+      --muted: #5a5a58;
+      --border: #e4e3de;
+      --accent: #0071e3;
+      --red: #de0000;
+      --yellow: #facc00;
+      --blue: #214f94;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #111113;
+        --surface: #1b1b1f;
+        --text: #f3f3f1;
+        --muted: #a1a1a6;
+        --border: #2c2c30;
+        --accent: #2997ff;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+      -webkit-font-smoothing: antialiased;
+    }
+    .mondrian-bar {
+      display: grid;
+      grid-template-columns: 3fr 2fr 1.5fr 3.5fr;
+      height: 6px;
+      width: 100%;
+    }
+    .mondrian-bar span:nth-child(1) { background: var(--red); }
+    .mondrian-bar span:nth-child(2) { background: var(--yellow); }
+    .mondrian-bar span:nth-child(3) { background: var(--blue); }
+    .mondrian-bar span:nth-child(4) { background: var(--text); }
+    main {
+      max-width: 720px;
+      margin: 0 auto;
+      padding: 48px 24px 72px;
+    }
+    nav {
+      display: flex;
+      gap: 20px;
+      flex-wrap: wrap;
+      margin-bottom: 32px;
+      font-size: 0.95rem;
+    }
+    nav a {
+      color: var(--muted);
+      text-decoration: none;
+    }
+    nav a:hover, nav a[aria-current="page"] {
+      color: var(--text);
+      font-weight: 600;
+    }
+    h1 {
+      font-size: clamp(1.9rem, 4vw, 2.4rem);
+      line-height: 1.2;
+      letter-spacing: -0.02em;
+      margin: 0 0 8px;
+    }
+    .subtitle {
+      color: var(--muted);
+      margin: 0 0 32px;
+      font-size: 0.95rem;
+    }
+    .summary {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 20px 22px;
+      margin: 0 0 32px;
+    }
+    .summary strong {
+      display: block;
+      margin-bottom: 6px;
+      font-size: 1.02rem;
+    }
+    h2 {
+      font-size: 1.25rem;
+      margin: 32px 0 10px;
+      letter-spacing: -0.01em;
+    }
+    p { margin: 0 0 14px; }
+    ul {
+      margin: 0 0 16px;
+      padding-left: 22px;
+    }
+    li { margin-bottom: 8px; }
+    a { color: var(--accent); }
+    footer {
+      margin-top: 48px;
+      padding-top: 20px;
+      border-top: 1px solid var(--border);
+      color: var(--muted);
+      font-size: 0.9rem;
+    }
+  </style>
+</head>
+<body>
+  <div class="mondrian-bar" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+  <main>
+    <nav aria-label="Primary">
+      <a href="./">Triangulography</a>
+      <a href="./privacy.html" aria-current="page">Privacy Policy</a>
+      <a href="./support.html">Support</a>
+    </nav>
+
+    <h1>Privacy Policy</h1>
+    <p class="subtitle">Triangulography for iOS &middot; Effective 2026</p>
+
+    <div class="summary">
+      <strong>Short version</strong>
+      Triangulography does not collect, store, share, or transmit any personal data. Everything runs locally on your device.
+    </div>
+
+    <h2>1. Data Collection</h2>
+    <p>
+      Triangulography does <strong>not</strong> collect any personal information, usage analytics, crash telemetry, location data, or device identifiers. The app contains no advertisements, no user accounts, no tracking technologies, and no third-party analytics or advertising SDKs.
+    </p>
+    <p>
+      Triangulography operates completely offline and makes no network requests.
+    </p>
+
+    <h2>2. Photo Library Access (Add-Only)</h2>
+    <p>
+      If you choose to save an exported artwork poster to your device using <strong>Save to Photos</strong>, iOS will ask for add-only permission to your Photo Library.
+    </p>
+    <ul>
+      <li>This permission is used solely to save the poster image you explicitly chose to export.</li>
+      <li>Triangulography never reads, inspects, accesses, or uploads any existing photos or media in your library.</li>
+      <li>You can use the app normally without granting Photo Library access, or revoke permission at any time in <em>Settings &gt; Privacy &amp; Security &gt; Photos</em>.</li>
+    </ul>
+
+    <h2>3. On-Device Preferences</h2>
+    <p>
+      Your display and algorithm settings (such as selected mode, palette, custom colors, line widths, and step strategy) are saved strictly on your own device using Apple's local preferences storage (<code>UserDefaults</code>) so the app remembers how you left it. This information never leaves your device and is removed if you delete the app.
+    </p>
+
+    <h2>4. Children's Privacy</h2>
+    <p>
+      Because Triangulography collects no personal data of any kind, it is safe for learners and users of all ages.
+    </p>
+
+    <h2>5. Changes to This Policy</h2>
+    <p>
+      If Triangulography's data practices ever change in a future update, this page will be updated before those changes take effect.
+    </p>
+
+    <h2>6. Contact</h2>
+    <p>
+      If you have questions about this Privacy Policy or the app, please open an issue on the project's GitHub repository:
+      <a href="https://github.com/iammayankg/TriangleAlgorithm/issues">github.com/iammayankg/TriangleAlgorithm/issues</a>.
+    </p>
+
+    <footer>
+      Triangulography &middot; Interactive visualization of Bahman Kalantari's Triangle Algorithm.
+    </footer>
+  </main>
+</body>
+</html>
