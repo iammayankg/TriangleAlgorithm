@@ -456,43 +456,53 @@ struct ContentView: View {
             case .placeTriangle:
                 "Tap three spots on the canvas. They become S — the corner points of a triangle."
             case .dragTarget:
-                "The round dot is the target p. Drag it anywhere — the algorithm will test whether p lies inside the triangle."
+                "The bullseye dot is the target p. Drag it anywhere — the algorithm will test whether p lies inside the triangle."
             case .runIt:
                 "The small square is the starting iterate. The algorithm will walk it toward p, one pivot at a time. Press Run."
             case .watchTrace:
                 "Watch each step: the ring marks the pivot — a corner at least as far from the iterate as from p — and the iterate slides along the dashed direction to the spot nearest p."
             case .readResult:
                 inside == false
-                    ? "The iterate stopped at a ✕ — a witness. No valid pivot was left, which proves p is outside the triangle; the red dot up top says the same."
-                    : "The iterate reached p, so p is inside the triangle — the green dot up top confirms it."
+                    ? "The iterate stopped at a ✕ — a witness. No valid pivot was left, which proves p is outside the triangle; the red verdict pill up top says the same."
+                    : "The iterate reached p, so p is inside the triangle — the green verdict pill up top confirms it."
             case .tryOtherSide:
                 inside == false
                     ? "Now drag p inside the triangle and press Run again — this time the iterate should reach it."
                     : "Now drag p outside the triangle and press Run again — with no valid pivot left, the iterate stops as a ✕ witness."
             case .explore:
-                "That's the whole algorithm! Switch to Studio up top: it traces many starts at once, and its coloring button paints the areas between them or shades the whole hull by how many iterations each point needs. The Studio tutorial is under the ⋯ menu."
+                "That's the whole algorithm! Switch to Studio up top to trace many starts at once, paint slices, or inspect iteration intensity. You can replay any walkthrough anytime from ? up top."
             case .pathsLoadShape:
-                "Studio traces a whole set of starting iterates at once. Load a point set from the shape menu below — Circle is a good start — or tap points by hand and press Run."
+                "Studio traces many starting iterates at once. Pick a point set from Shapes below — Circle is a great start — or tap points by hand and press Run."
             case .pathsWatch:
                 "Every small square is a starting iterate. They all walk toward p at the same time, each picking its own pivots along the way."
             case .pathsSchemes:
-                "Each path either reached p or stopped at a ✕ witness. The grid button at the top left lays the starts out differently — Border, Corners, Points of S, Ring, Spiral, or your own custom set. Pick one and Run again."
+                "Each path either reached p or stopped at a ✕ witness. Tap Style below to change the Starting iterates layout — Border, Corners, Points of S, Ring, Spiral, or Custom — then Run again."
             case .pathsColoring:
-                "Everything is live: drag p or any point of S and the paths re-trace as you move. Now turn them into a painting — tap the coloring button next to the grid button and choose Palette slices."
+                "Everything updates live as you drag p or any vertex. Now turn the paths into art — open Style below and switch Look to Slices."
             case .regionsWatch:
-                "The area between neighboring paths now fills with the palette's colors. Press Run to watch each wedge fill in as the paths sweep toward p."
+                "The areas between neighboring paths now fill with your theme's colors. Press Run to watch each wedge sweep into place."
             case .regionsPaint:
-                "Now paint by hand: tap the paintbrush at the top left, pick a color from the wheel, then tap any wedge to recolor it."
+                "Now paint by hand: open Style, tap Paint wedges on canvas, pick a color in the dock below, and tap any wedge to recolor it."
             case .regionsThemes:
-                "Nice! The coloring button also offers Iteration intensity: the hull becomes a gradient, deeper where the algorithm needs more steps. Themes and a custom palette live under ⋯ → Settings, and the share button exports the picture as a poster. That's the full tour — replay any tutorial from the ⋯ menu."
+                "Nice! Style also offers visual art themes, a custom palette editor, and Intensity shading. Tap Share up top to export your print, or ? anytime to revisit a tour."
             case .partitionRun:
-                "Partition answers one question: starting from each point inside the hull, how many iterations does the algorithm need to reach p? Load a shape from the menu below or tap your own points, then press Run."
+                "Partition shades every point inside the hull by how many iterations it takes to reach p. Load a shape from Shapes below or tap your own points, then press Run."
             case .partitionRead:
                 "One color, many shades: the deeper the tint, the more iterations the algorithm takes from that point. Pale regions converge almost at once."
             case .partitionLive:
-                "Drag p and watch the shading reshape around it. That's the full tour — replay any tutorial from the ⋯ menu."
+                "Drag p and watch the shading reshape around it. Replay any walkthrough from ? up top."
             }
         }
+    }
+
+    /// Snapshot of editable canvas geometry and hand-painted wedges, used for
+    /// both Undo history and preserving separate canvases across modes.
+    struct CanvasSnapshot: Equatable {
+        var hullPoints: [CGPoint]
+        var queryPoint: CGPoint?
+        var startPoints: [CGPoint]
+        var wedgeOverrides: [Int: Color]
+        var iterateScheme: IterateScheme
     }
 
     /// A rendered poster ready for previewing and the share sheet.
@@ -522,13 +532,21 @@ struct ContentView: View {
         }
     }
 
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Namespace private var dockNamespace
+
+    private var isAccessibilityText: Bool { dynamicTypeSize.isAccessibilitySize }
+
     @AppStorage("appMode") private var mode: AppMode = .basic
     @State private var hullPoints: [CGPoint] = []
     @State private var queryPoint: CGPoint? = nil
+    @State private var hasUserEditedCanvas: Bool
 
     init(seedHullPoints: [CGPoint] = [], seedQueryPoint: CGPoint? = nil) {
         _hullPoints = State(initialValue: seedHullPoints)
         _queryPoint = State(initialValue: seedQueryPoint)
+        _hasUserEditedCanvas = State(initialValue: !seedHullPoints.isEmpty)
     }
     @State private var trajectories: [Trajectory] = []
     @State private var runStart: Date? = nil
@@ -536,27 +554,27 @@ struct ContentView: View {
     @State private var canvasSize: CGSize = .zero
     @State private var activeDrag: DragTarget? = nil
     @State private var dragResolved = false
-    @State private var showInfo = false
-    @State private var showHelp = false
+    @State private var didRecordDragUndo = false
+    @State private var selectedPoint: DragTarget? = nil
+    @State private var undoStack: [CanvasSnapshot] = []
+    @State private var savedCanvasByMode: [AppMode: CanvasSnapshot] = [:]
+    @State private var showGuide = false
+    @State private var showCustomize = false
+    @State private var customizeTab: CustomizeTab = .style
     @State private var tutorialStep: TutorialStep? = nil
     /// The verdict of the run the tutorial is narrating, captured when the
     /// trace finishes so the step text doesn't flip while the user drags
     /// p around for the next step.
     @State private var tutorialVerdict: Bool? = nil
-    @AppStorage("hasSeenHelpOverlay") private var hasSeenHelpOverlay = false
     @State private var palette: Palette = .mondrian
     @State private var showPaletteEditor = false
     @AppStorage("customPalette") private var customPaletteJSON = ""
-    /// The informational chips a tap on × can hide. Dismissals clear on the
-    /// next run (or mode switch), so a fresh result shows up again.
-    enum Chip: Hashable {
-        case status, result, fieldProgress, tracing
-    }
-    @State private var dismissedChips: Set<Chip> = []
-    /// Master switch for the informational chips, under Settings → Trace;
-    /// off by default so the canvas stays uncluttered. The painting and
-    /// iterate-editing chips carry their own controls and stay regardless.
-    @AppStorage("showChips") private var showChips = false
+    /// Shows the compact membership verdict pill beneath the top bar.
+    /// On by default so the core inside/outside answer is always readable.
+    @AppStorage("showVerdict") private var showVerdict = true
+    /// Represents hull points as high-rise buildings, target p as Green Goblin,
+    /// and iterates as Spider-Man.
+    @AppStorage("useStoryIcons") private var useStoryIcons = false
 
     /// The iterate layout a coloring opens with — the single source for the
     /// launch, mode-switch, and coloring-switch paths. Palette slices start
@@ -570,15 +588,7 @@ struct ContentView: View {
         }
     }
 
-    /// Whether a given informational chip should be on screen. The
-    /// tutorials narrate the chips ("the green dot up top"), so they show
-    /// during a walkthrough even when the setting is off.
-    private func chipVisible(_ chip: Chip) -> Bool {
-        (showChips || tutorialStep != nil) && !dismissedChips.contains(chip)
-    }
-
-    /// How a Paths run is shown; chosen with the coloring button and
-    /// remembered across launches like the mode itself.
+    /// How a Paths run is shown; chosen in Style and remembered across launches.
     @AppStorage("coloringMode") private var coloringMode: ColoringMode = .paths
     @State private var iterationField: IterationField? = nil
     @State private var fieldImage: CGImage? = nil
@@ -599,10 +609,9 @@ struct ContentView: View {
     @AppStorage("trajectoryLineWidth") private var trajectoryLineWidth = 4.0
     @AppStorage("hullLineWidth") private var hullLineWidth = 3.0
     @AppStorage("pointMarkerSize") private var pointMarkerSize = 6.0
-    @State private var showSettings = false
     /// Asks before Restart wipes the canvas and resets every setting.
     @State private var showRestartConfirmation = false
-    /// Basic mode's "why this pivot" card; dismissed per run, back on the next.
+    /// Basic mode's unified step walkthrough card; collapses back to the dock.
     @State private var showPivotExplanation = true
     /// Basic mode: reveal the trace one step per tap instead of on a timer.
     @AppStorage("basicManualStepping") private var manualStepping = false
@@ -633,6 +642,24 @@ struct ContentView: View {
     @State private var showSaveFailedAlert = false
     @State private var showPosterRenderFailedAlert = false
     @State private var soundEngine = SoundEngine()
+
+    private var usesInspectorColumn: Bool {
+        horizontalSizeClass == .regular
+    }
+
+    private var inspectorBinding: Binding<Bool> {
+        Binding(
+            get: { showCustomize && usesInspectorColumn },
+            set: { showCustomize = $0 }
+        )
+    }
+
+    private var customizeSheetBinding: Binding<Bool> {
+        Binding(
+            get: { showCustomize && !usesInspectorColumn },
+            set: { showCustomize = $0 }
+        )
+    }
 
     /// Basic mode traces slowly enough to follow each pivot; the other
     /// modes favor a lively composition.
@@ -673,14 +700,9 @@ struct ContentView: View {
     private var membershipResult: Bool? {
         guard hasResult else { return nil }
         if mode == .partition {
-            // The partition samples every point of the hull instead of
-            // tracing from chosen starts, so the verdict is read straight
-            // from the geometry.
             guard let p = queryPoint else { return nil }
             return isInsideConvexHull(p, hull: convexHull(of: hullPoints))
         }
-        // One converged trajectory is a constructive proof that p is in the
-        // hull; failing that, one genuine witness proves it is outside.
         if trajectories.contains(where: { $0.outcome == .converged }) { return true }
         if trajectories.contains(where: { $0.outcome == .witness }) { return false }
         return nil
@@ -713,70 +735,49 @@ struct ContentView: View {
                     if let step = tutorialStep {
                         tutorialCard(step)
                     }
-                    pivotExplanationCard
-                    controlBar
+                    bottomDock
                 }
-                .padding()
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
                 .transition(.opacity)
-            }
-
-            if showHelp {
-                HelpOverlay(dismiss: {
-                    hasSeenHelpOverlay = true
-                    showHelp = false
-                }, startTutorial: {
-                    startTutorial()
-                })
-                .transition(.opacity)
-                .zIndex(1)
             }
         }
         .onAppear {
-            if !hasSeenHelpOverlay { showHelp = true }
-            // The Regions tab folded into Paths with the palette coloring;
-            // carry a saved Regions preference over instead of dropping it.
+            // Migrate legacy saved modes cleanly.
             if UserDefaults.standard.string(forKey: "appMode") == "Regions" {
                 mode = .paths
                 coloringMode = .palette
             }
-            // Partition is hidden from the picker; a saved Partition mode
-            // lands on its Paths equivalent, the iteration-intensity coloring.
             if !AppMode.visible.contains(mode) {
                 mode = .paths
                 coloringMode = .intensity
             }
-            // The mode and coloring persist across launches but the scheme
-            // doesn't: restore the coloring's default when launching into Paths.
             if mode == .paths, let scheme = defaultScheme(for: coloringMode) {
                 iterateScheme = scheme
             }
         }
-        .animation(.easeInOut(duration: 0.25), value: showHelp)
         .animation(.easeInOut(duration: 0.3), value: isAmbient)
+        .animation(.spring(duration: 0.32), value: isPaintingWedges)
+        .animation(.spring(duration: 0.32), value: isEditingIterates)
+        .animation(.spring(duration: 0.3), value: selectedPoint)
         .sensoryFeedback(trigger: isAnimating) { oldValue, newValue in
             guard oldValue && !newValue, let inside = membershipResult else { return nil }
             return inside ? .success : .error
         }
         .task(id: runStart) {
-            // Stop the animation once the longest trajectory has fully
-            // traced; the timeline bounds even a cap-hitting run to seconds.
             guard runStart != nil, isAnimating else { return }
             try? await Task.sleep(for: .seconds(runTimeline.duration + 0.4))
             withAnimation(.spring(duration: 0.4)) { isAnimating = false }
         }
         .task(id: isAmbient) {
-            // Ambient wallpaper mode: keep composing until the user taps out.
             guard isAmbient else { return }
             while isAmbient && !Task.isCancelled {
-                randomExample()
-                // Let the finished composition hang on screen before repainting.
+                randomExample(recordUndo: false)
                 try? await Task.sleep(for: .seconds(runTimeline.duration + 0.4 + 3.5))
             }
         }
         .sensoryFeedback(.warning, trigger: outsideHullWarningNonce)
         .task(id: outsideHullWarningNonce) {
-            // Auto-dismiss the outside-the-hull warning; the nonce restarts
-            // the timer when the user keeps tapping outside.
             guard showOutsideHullWarning else { return }
             try? await Task.sleep(for: .seconds(2))
             withAnimation(.easeInOut(duration: 0.3)) { showOutsideHullWarning = false }
@@ -785,9 +786,6 @@ struct ContentView: View {
             if !isOn { soundEngine.stop() }
         }
         .onChange(of: isAnimating) { _, animating in
-            // The tutorials follow the user's own runs: starting a trace
-            // moves to the commentary step, a finished trace moves on to
-            // reading the result.
             guard let step = tutorialStep else { return }
             let advanced: TutorialStep?
             if animating {
@@ -812,43 +810,32 @@ struct ContentView: View {
             }
         }
         .onChange(of: isBuildingField) { _, building in
-            // Partition tutorial: move on once the first partition renders.
             if !building, tutorialStep == .partitionRun, partitionField != nil {
                 withAnimation(.spring(duration: 0.35)) { tutorialStep = .partitionRead }
             }
         }
         .onChange(of: wedgeOverrides) { _, overrides in
-            // Paths tutorial: painting the first wedge completes the step.
             if !overrides.isEmpty, tutorialStep == .regionsPaint {
                 withAnimation(.spring(duration: 0.35)) { tutorialStep = .regionsThemes }
             }
         }
         .onChange(of: coloringMode) { _, newMode in
             if newMode == .intensity {
-                // The plot doesn't use the iterate set or the wedge fills;
-                // leave both editing modes.
                 isEditingIterates = false
                 isPaintingWedges = false
-                // A cleared custom set would leave Run disabled with the
-                // iterate controls hidden — fall back to the default scheme.
                 if startPoints.isEmpty { iterateScheme = .border }
             } else if newMode == .paths {
-                // Plain paths have no wedges to paint.
                 isPaintingWedges = false
             }
-            // Each coloring opens with its own default iterate layout; a
-            // hand-placed custom set is the user's own and stays.
             if mode == .paths, iterateScheme != .custom, let scheme = defaultScheme(for: newMode) {
                 iterateScheme = scheme
             }
             rebuildIterationField()
-            // Paths tutorial: choosing the palette coloring completes the step.
             if newMode == .palette, tutorialStep == .pathsColoring {
                 withAnimation(.spring(duration: 0.35)) { tutorialStep = .regionsWatch }
             }
         }
         .onChange(of: palette) { _, newPalette in
-            // The fields' data survives a theme change; only re-tint the bitmaps.
             if let field = iterationField {
                 fieldImage = field.makeImage(baseColor: PlatformColor(newPalette.intensityBase))
             }
@@ -856,15 +843,16 @@ struct ContentView: View {
                 partitionImage = field.makeImage(baseColor: PlatformColor(newPalette.intensityBase))
             }
         }
-        .onChange(of: mode) { _, newMode in
-            // A tutorial narrates one specific mode; switching away from
-            // it mid-flow ends the walkthrough.
+        .onChange(of: mode) { oldMode, newMode in
+            // Preserve the outgoing mode's canvas so toggling Learn ↔ Studio
+            // never destroys the user's carefully placed points.
+            savedCanvasByMode[oldMode] = currentSnapshot()
+
             if let step = tutorialStep, step.flow != newMode {
                 tutorialStep = nil
             }
-            // A mode switch keeps the placed points but clears the finished
-            // picture — each tier composes its own kind of result.
-            dismissedChips = []
+            selectedPoint = nil
+            undoStack = []
             trajectories = []
             runStart = nil
             isAnimating = false
@@ -876,17 +864,21 @@ struct ContentView: View {
             partitionImage = nil
             isEditingIterates = false
             isPaintingWedges = false
-            if newMode == .basic {
-                // Basic works on a single triangle: keep three well-spread
-                // hull vertices when arriving from a many-point set.
-                let hull = convexHull(of: hullPoints)
-                if hullPoints.count > 3 && hull.count >= 3 {
-                    hullPoints = [hull[0], hull[hull.count / 3], hull[2 * hull.count / 3]]
-                }
-                startPoints = Array(startPoints.prefix(1))
+
+            if newMode == .basic && customizeTab == .style {
+                customizeTab = .algorithm
             }
-            // Paths opens with a default iterate layout suited to its
-            // coloring; a hand-placed custom set is the user's own and stays.
+
+            if let saved = savedCanvasByMode[newMode] {
+                applySnapshot(saved)
+            } else if tutorialStep == nil, canvasSize != .zero {
+                seedStarterCanvas(for: newMode, in: canvasSize)
+            } else {
+                hullPoints = []
+                startPoints = []
+                wedgeOverrides = [:]
+            }
+
             if iterateScheme != .custom, newMode == .paths,
                let scheme = defaultScheme(for: coloringMode) {
                 iterateScheme = scheme
@@ -900,24 +892,17 @@ struct ContentView: View {
             if hasRun { recompute(animated: false) }
         }
         .onChange(of: iterateCount) { _, newCount in
-            // Regenerate the current scheme at the new size; custom sets
-            // are the user's own and stay untouched, as is basic mode's
-            // single start.
             guard mode != .basic,
                   let points = iterateScheme.points(inHull: convexHull(of: hullPoints), vertices: hullPoints, count: newCount) else { return }
             startPoints = points
             if hasRun { recompute(animated: false) }
         }
         .onChange(of: manualStepping) { _, _ in
-            // Switching the stepping style mid-run keeps the finished
-            // picture on screen; the next Run starts in the new style.
             guard mode == .basic else { return }
             stopTrace()
             revealedSteps = totalSteps
         }
         .onChange(of: revealedSteps) { _, taken in
-            // Manual runs drive the Basic tutorial the way an animation
-            // ending does: the last step taken moves on to the verdict.
             guard isManualRun, taken >= totalSteps, let step = tutorialStep else { return }
             let advanced: TutorialStep?
             switch step {
@@ -937,15 +922,12 @@ struct ContentView: View {
             return .selection
         }
         .onChange(of: stepStrategy) { _, _ in
-            // A finished picture re-traces under the new rule in place, so
-            // the strategies can be compared on the same hull and target.
             if hasResult { recompute(animated: false) }
         }
         .onChange(of: blockSize) { _, _ in
             if hasResult, stepStrategy == .block { recompute(animated: false) }
         }
         .onChange(of: traceInteriorPoints) { _, _ in
-            // Add or drop the interior points' paths on the finished picture.
             if hasRun, mode == .paths { recompute(animated: false) }
         }
         .alert("Add hull points first", isPresented: $showAddHullPointsAlert) {
@@ -953,175 +935,119 @@ struct ContentView: View {
         } message: {
             Text("Place at least three points to form a hull, then edit the iterates inside it.")
         }
-        .sheet(item: $poster) { poster in
-            posterSheet(for: poster)
-        }
         .alert("Couldn't render the poster", isPresented: $showPosterRenderFailedAlert) {
             Button("OK", role: .cancel) { }
         } message: {
             Text("There wasn't enough memory to render at this size. Try a lower export resolution.")
         }
-        .sheet(isPresented: $showSettings) {
-            settingsSheet
+        .confirmationDialog("Reset all settings & canvas?", isPresented: $showRestartConfirmation, titleVisibility: .visible) {
+            Button("Reset Everything", role: .destructive, action: restart)
+            Button("Cancel", role: .cancel) { }
+        } message: {
+            Text("Clears the canvas and returns every mode, strategy, coloring, and appearance setting to its default.")
+        }
+        .sheet(item: $poster) { poster in
+            posterSheet(for: poster)
+        }
+        .sheet(isPresented: $showGuide) {
+            GuideSheet(
+                palette: palette,
+                useStoryIcons: useStoryIcons,
+                startLearnTutorial: { startTutorial(for: .basic) },
+                startStudioTutorial: { startTutorial(for: .paths) },
+                dismiss: { showGuide = false }
+            )
+        }
+        .sheet(isPresented: customizeSheetBinding) {
+            let initialDetent: PresentationDetent = isAccessibilityText ? .fraction(0.62) : .fraction(0.46)
+            customizePanelView
+                .presentationDetents([initialDetent, .large])
+                .presentationDragIndicator(.visible)
+                .presentationBackgroundInteraction(.enabled(upThrough: initialDetent))
+        }
+        .inspector(isPresented: inspectorBinding) {
+            customizePanelView
+                .inspectorColumnWidth(min: 300, ideal: 340, max: 400)
+        }
+        .sheet(isPresented: $showPaletteEditor) {
+            CustomPaletteEditor(data: customPaletteBinding)
         }
         .focusedSceneValue(\.traceCommands, traceCommands)
-#if os(macOS)
-        .toolbar { macToolbar }
-#endif
     }
 
-    /// What the menu bar can do right now, republished on every change.
+    private var customizePanelView: some View {
+        CustomizePanel(
+            isStudioMode: mode != .basic,
+            hasRun: hasRun,
+            canEditIterates: convexHull(of: hullPoints).count >= 3,
+            selectedTab: $customizeTab,
+            palette: $palette,
+            customPalette: .custom(from: customPaletteData),
+            coloringMode: $coloringMode,
+            iterateScheme: $iterateScheme,
+            iterateCount: $iterateCount,
+            stepStrategy: $stepStrategy,
+            blockSize: $blockSize,
+            showBisector: $showBisector,
+            traceInteriorPoints: $traceInteriorPoints,
+            trajectoryLineWidth: $trajectoryLineWidth,
+            hullLineWidth: $hullLineWidth,
+            pointMarkerSize: $pointMarkerSize,
+            soundOn: $soundOn,
+            showVerdict: $showVerdict,
+            useStoryIcons: $useStoryIcons,
+            onEditCustomPalette: {
+                palette = .custom(from: customPaletteData)
+                showPaletteEditor = true
+            },
+            onStartPainting: {
+                guard hasRun, coloringMode == .palette else { return }
+                selectedPoint = nil
+                isEditingIterates = false
+                isPaintingWedges = true
+                if !usesInspectorColumn { showCustomize = false }
+            },
+            onStartEditingIterates: {
+                guard convexHull(of: hullPoints).count >= 3 else {
+                    showAddHullPointsAlert = true
+                    return
+                }
+                selectedPoint = nil
+                isPaintingWedges = false
+                isEditingIterates = true
+                if !usesInspectorColumn { showCustomize = false }
+            },
+            onRequestRestart: {
+                showCustomize = false
+                showRestartConfirmation = true
+            },
+            onDismiss: {
+                showCustomize = false
+            }
+        )
+    }
+
+    /// What the hardware keyboard / menu bar can do right now.
     private var traceCommands: TraceCommands {
         TraceCommands(
             runTitle: isAnimating || isBuildingField ? "Stop" : hasResult ? "Replay" : "Run",
             runEnabled: isAnimating || isBuildingField || !runDisabled,
             run: runOrStop,
             clearEnabled: !hullPoints.isEmpty || hasRun,
-            clearAll: clearAll,
+            clearAll: { clearAll() },
             restart: { showRestartConfirmation = true },
-            randomExample: randomExample,
+            randomExample: { randomExample() },
             ambient: {
                 tutorialStep = nil
+                showCustomize = false
                 isAmbient = true
             },
-            openSettings: { showSettings = true },
-            openHelp: { showHelp = true }
+            openSettings: {
+                customizeTab = mode == .basic ? .algorithm : .style
+                showCustomize = true
+            },
+            openHelp: { showGuide = true }
         )
-    }
-
-#if os(macOS)
-    /// On the Mac the primary controls live in the window toolbar, as in
-    /// any document-style app: the mode picker in the center, the per-run
-    /// menus leading, share and info trailing. The canvas keeps only the
-    /// result pill and status chips as floating overlays.
-    @ToolbarContentBuilder
-    private var macToolbar: some ToolbarContent {
-        ToolbarItem(placement: .principal) {
-            modePicker(inToolbar: true)
-        }
-        ToolbarItemGroup(placement: .navigation) {
-            if mode == .paths && coloringMode != .intensity {
-                iterateMenu(inToolbar: true)
-            }
-            if mode == .paths {
-                coloringMenu(inToolbar: true)
-            }
-            strategyMenu(inToolbar: true)
-            if mode == .paths && coloringMode == .palette && hasRun {
-                paintButton(inToolbar: true)
-            }
-        }
-        ToolbarItemGroup(placement: .primaryAction) {
-            shareButton(inToolbar: true)
-            infoButton(inToolbar: true)
-        }
-    }
-#endif
-
-    /// App settings. Edits apply immediately, so the canvas behind the
-    /// sheet previews new colors and iterate layouts live.
-    private var settingsSheet: some View {
-        NavigationStack {
-            Form {
-                Section("Appearance") {
-                    Picker("Theme", selection: $palette) {
-                        ForEach(Palette.all) { palette in
-                            Text(palette.name).tag(palette)
-                        }
-                        Text("Custom").tag(Palette.custom(from: customPaletteData))
-                    }
-                    Button {
-                        // Switch to the custom palette so edits preview live
-                        // behind the editor.
-                        palette = .custom(from: customPaletteData)
-                        showPaletteEditor = true
-                    } label: {
-                        Label("Customize palette…", systemImage: "slider.horizontal.3")
-                    }
-                    // The coloring only applies to Paths; offering it elsewhere
-                    // would silently change the next Paths visit.
-                    if mode == .paths {
-                        Picker("Coloring", selection: $coloringMode) {
-                            ForEach(ColoringMode.allCases) { coloring in
-                                Label(coloring.rawValue, systemImage: coloring.symbol).tag(coloring)
-                            }
-                        }
-                    }
-                }
-                Section {
-                    Picker("Step strategy", selection: $stepStrategy) {
-                        ForEach(StepStrategy.allCases) { strategy in
-                            Label(strategy.name, systemImage: strategy.symbol).tag(strategy)
-                        }
-                    }
-                    if stepStrategy == .block {
-                        Stepper(value: $blockSize, in: 1...16) {
-                            LabeledContent("Block size k", value: "\(blockSize)")
-                        }
-                    }
-                } header: {
-                    Text("Algorithm")
-                } footer: {
-                    Text(stepStrategy.summary)
-                }
-                Section {
-                    Toggle(isOn: $showBisector) {
-                        Label("Witness bisector", systemImage: "line.diagonal")
-                    }
-                    Toggle(isOn: $soundOn) {
-                        Label("Sound", systemImage: soundOn ? "speaker.wave.2" : "speaker.slash")
-                    }
-                    Toggle(isOn: $showChips) {
-                        Label("Status chips", systemImage: "capsule")
-                    }
-                    Toggle(isOn: $traceInteriorPoints) {
-                        Label("Interior points trace", systemImage: "point.3.filled.connected.trianglepath.dotted")
-                    }
-                } header: {
-                    Text("Trace")
-                } footer: {
-                    Text("Status chips show the membership verdict with its iteration count, Learn mode's step summary, and progress while tracing or building a field. Each can also be hidden with its ×. In Studio, points of S that aren't corners of the hull trace their own paths alongside the chosen iterates; they stay out of the palette's wedge fills.")
-                }
-                Section {
-                    VStack(alignment: .leading) {
-                        LabeledContent("Trajectories", value: trajectoryLineWidth.formatted())
-                        Slider(value: $trajectoryLineWidth, in: 0...10, step: 0.5)
-                    }
-                    VStack(alignment: .leading) {
-                        LabeledContent("Convex hull", value: hullLineWidth.formatted())
-                        Slider(value: $hullLineWidth, in: 0...10, step: 0.5)
-                    }
-                    VStack(alignment: .leading) {
-                        LabeledContent("Point markers", value: pointMarkerSize.formatted())
-                        Slider(value: $pointMarkerSize, in: 0.5...20, step: 0.5)
-                    }
-                } header: {
-                    Text("Line & marker size")
-                } footer: {
-                    Text("A line width of 0 hides that line entirely.")
-                }
-                Section {
-                    Stepper(value: $iterateCount, in: 4...24) {
-                        LabeledContent("Iterates", value: "\(iterateCount)")
-                    }
-                } header: {
-                    Text("Auto-generated iterates")
-                } footer: {
-                    Text("How many starting iterates the schemes generate. Corners uses fewer when the hull has fewer vertices; Points of S ignores this and starts from every point of S.")
-                }
-            }
-            .navigationTitle("Settings")
-            .inlineNavigationTitle()
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { showSettings = false }
-                }
-            }
-            .sheet(isPresented: $showPaletteEditor) {
-                CustomPaletteEditor(data: customPaletteBinding)
-            }
-        }
-        .mediumOrLargeDetents()
     }
 
     /// The stored custom palette, falling back to the starter set.
@@ -1146,22 +1072,85 @@ struct ContentView: View {
     // MARK: Overlays
 
     private var emptyStateHint: some View {
-        VStack(spacing: 10) {
-            Image(systemName: "hand.tap")
-                .font(.system(size: 44))
-            Text(mode == .basic
-                 ? "Tap 3 points to make the triangle S"
-                 : "Tap anywhere to add points of S")
-                .font(.headline)
-            Text(mode == .basic
-                 ? "Then drag the target p and the start square, and press Run"
-                 : "Drag the target dot to move it, then press Run")
-                .font(.subheadline)
+        VStack(spacing: 16) {
+            VStack(spacing: 8) {
+                Image(systemName: "hand.tap")
+                    .font(.largeTitle)
+                Text(mode == .basic
+                     ? "Tap 3 points to build a triangle"
+                     : "Tap anywhere to place points of S")
+                    .font(.headline)
+                Text(mode == .basic
+                     ? "Or start with a ready-made triangle below"
+                     : "Or drop a preset shape to begin")
+                    .font(.subheadline)
+            }
+            .foregroundStyle(.secondary)
+            .multilineTextAlignment(.center)
+            .allowsHitTesting(false)
+
+            GlassEffectContainer(spacing: 10) {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) {
+                        emptyStateButtons(fixedLabel: true)
+                    }
+                    VStack(spacing: 10) {
+                        emptyStateButtons(fixedLabel: false)
+                    }
+                }
+                .font(.subheadline.weight(.medium))
+            }
         }
-        .foregroundStyle(.secondary)
-        .multilineTextAlignment(.center)
-        .padding(.horizontal, 40)
-        .allowsHitTesting(false)
+        .padding(.horizontal, 28)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+    }
+
+    @ViewBuilder
+    private func emptyStateButtons(fixedLabel: Bool) -> some View {
+        if mode == .basic {
+            Button {
+                if canvasSize != .zero {
+                    recordUndoSnapshot()
+                    seedStarterCanvas(for: .basic, in: canvasSize)
+                }
+            } label: {
+                Label("Triangle", systemImage: "triangle")
+                    .fixedSize(horizontal: fixedLabel, vertical: false)
+            }
+            .buttonStyle(.glass)
+
+            Button {
+                randomExample()
+            } label: {
+                Label("Random", systemImage: "die.face.5")
+                    .fixedSize(horizontal: fixedLabel, vertical: false)
+            }
+            .buttonStyle(.glass)
+        } else {
+            Button {
+                applyShapePreset(.circle)
+            } label: {
+                Label("Circle", systemImage: "circle")
+                    .fixedSize(horizontal: fixedLabel, vertical: false)
+            }
+            .buttonStyle(.glass)
+
+            Button {
+                applyShapePreset(.pentagon)
+            } label: {
+                Label("Pentagon", systemImage: "pentagon")
+                    .fixedSize(horizontal: fixedLabel, vertical: false)
+            }
+            .buttonStyle(.glass)
+
+            Button {
+                applyShapePreset(.star)
+            } label: {
+                Label("Star", systemImage: "star")
+                    .fixedSize(horizontal: fixedLabel, vertical: false)
+            }
+            .buttonStyle(.glass)
+        }
     }
 
     private var ambientHint: some View {
@@ -1178,239 +1167,334 @@ struct ContentView: View {
         .allowsHitTesting(false)
     }
 
+    /// Clean top navigation bar with at most one contextual status pill tucked
+    /// underneath so the artwork stays unobstructed. At large Dynamic Type sizes
+    /// on iPhone, the mode picker drops onto its own row so it never collides
+    /// with the Undo, Help, and Share controls.
     private var topOverlay: some View {
         VStack(spacing: 10) {
-            // On the Mac these controls sit in the window toolbar instead.
-#if !os(macOS)
-            modePicker()
-#endif
-            HStack(alignment: .top, spacing: 10) {
-#if !os(macOS)
-                // The iterate set only matters where many paths are traced:
-                // basic has a single fixed start, partition ignores starts,
-                // and the intensity plot samples its own grid.
-                if mode == .paths && coloringMode != .intensity {
-                    iterateMenu()
+            if dynamicTypeSize >= .xxxLarge && !usesInspectorColumn {
+                VStack(spacing: 8) {
+                    topActionRow
+                    modePicker
+                        .frame(maxWidth: 320)
                 }
-                // The coloring button toggles how a Paths run is shown.
-                if mode == .paths {
-                    coloringMenu()
+            } else {
+                HStack(spacing: 8) {
+                    undoButton
+                    Spacer(minLength: 4)
+                    modePicker
+                        .frame(minWidth: 148, maxWidth: usesInspectorColumn ? 220 : 196)
+                    Spacer(minLength: 4)
+                    trailingTopButtons
                 }
-                // The step rule shapes every trace, including the iteration
-                // counts behind the partition shading.
-                strategyMenu()
-                if mode == .paths && coloringMode == .palette && hasRun {
-                    paintButton()
-                }
-#endif
-                Spacer()
-                resultDot
-#if !os(macOS)
-                shareButton()
-                infoButton()
-#endif
             }
-            // The chip gets its own row so its text never fights the
-            // buttons for width on small screens.
-            statusChip
-            if isBuildingField, chipVisible(.fieldProgress) {
-                fieldProgressChip
-                    .transition(.opacity)
-            }
+
+            topStatusPill
         }
-        .animation(.spring(duration: 0.4), value: isAnimating)
-        .animation(.spring(duration: 0.4), value: hasRun)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+        .animation(.spring(duration: 0.35), value: isAnimating)
+        .animation(.spring(duration: 0.35), value: hasRun)
         .animation(.spring(duration: 0.3), value: isBuildingField)
-        .animation(.spring(duration: 0.3), value: coloringMode)
-        .animation(.spring(duration: 0.3), value: dismissedChips)
-        .animation(.spring(duration: 0.3), value: showChips)
+        .animation(.spring(duration: 0.3), value: selectedPoint)
+        .animation(.spring(duration: 0.3), value: showVerdict)
     }
 
-    /// The × that hides a chip until the next run brings it back.
-    private func dismissButton(for chip: Chip) -> some View {
-        Button {
-            dismissedChips.insert(chip)
-        } label: {
-            Image(systemName: "xmark")
-                .font(.caption2.bold())
-                .foregroundStyle(.secondary)
-                .padding(4)
-                .contentShape(Rectangle())
+    private var topActionRow: some View {
+        HStack(spacing: 8) {
+            undoButton
+            Spacer(minLength: 4)
+            trailingTopButtons
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Hide")
     }
 
-    /// The feature tiers, from the single demonstrated path to the full
-    /// canvas. Switching keeps the points but clears the finished picture.
-    @ViewBuilder
-    private func modePicker(inToolbar: Bool = false) -> some View {
-        let picker = Picker("Mode", selection: $mode) {
-            ForEach(AppMode.visible) { mode in
-                Text(mode.title).tag(mode)
+    private var undoButton: some View {
+        GlassEffectContainer(spacing: 8) {
+            Button(action: undo) {
+                Image(systemName: "arrow.uturn.backward")
+            }
+            .buttonStyle(.glass)
+            .disabled(undoStack.isEmpty || isAnimating)
+            .accessibilityLabel("Undo")
+        }
+    }
+
+    private var trailingTopButtons: some View {
+        GlassEffectContainer(spacing: 8) {
+            HStack(spacing: 8) {
+                Button {
+                    showGuide = true
+                } label: {
+                    Image(systemName: "questionmark")
+                }
+                .buttonStyle(.glass)
+                .accessibilityLabel("Guide and about")
+
+                shareButton
             }
         }
-        .pickerStyle(.segmented)
-        // macOS draws a picker's label beside the segments; the segments
-        // speak for themselves here.
-        .labelsHidden()
-        if inToolbar {
-            picker.frame(width: 240)
+    }
+
+    @ViewBuilder
+    private var modePicker: some View {
+        if isAccessibilityText {
+            GlassEffectContainer(spacing: 4) {
+                HStack(spacing: 4) {
+                    ForEach(AppMode.visible) { appMode in
+                        let isSelected = mode == appMode
+                        if isSelected {
+                            Button {
+                                mode = appMode
+                            } label: {
+                                Text(appMode.title)
+                                    .font(.subheadline.weight(.semibold))
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.glassProminent)
+                            .accessibilityAddTraits([.isSelected])
+                        } else {
+                            Button {
+                                mode = appMode
+                            } label: {
+                                Text(appMode.title)
+                                    .font(.subheadline.weight(.medium))
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.glass)
+                        }
+                    }
+                }
+            }
         } else {
-            picker
-                .frame(maxWidth: 420)
-                .padding(4)
-                .glassEffect(in: .rect(cornerRadius: 12))
+            Picker("Mode", selection: $mode) {
+                ForEach(AppMode.visible) { appMode in
+                    Text(appMode.title).tag(appMode)
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+        }
+    }
+
+    private var shareButton: some View {
+        Button(action: sharePoster) {
+            if isRenderingPoster {
+                ProgressView()
+                    .controlSize(.small)
+            } else {
+                Image(systemName: "square.and.arrow.up")
+            }
+        }
+        .buttonStyle(.glass)
+        .disabled(!hasResult || isAnimating || isRenderingPoster)
+        .accessibilityLabel(isRenderingPoster ? "Rendering poster" : "Export poster")
+    }
+
+    /// At most one compact floating pill below the top bar, ordered by urgency:
+    /// field progress > selected point deletion > hull warning > membership verdict > gentle nudge.
+    @ViewBuilder
+    private var topStatusPill: some View {
+        if isBuildingField {
+            fieldProgressChip
+                .transition(.opacity.combined(with: .scale(scale: 0.95)))
+        } else if let selected = selectedPoint, !isAnimating {
+            selectedPointPill(for: selected)
+                .transition(.opacity.combined(with: .scale(scale: 0.95)))
+        } else if let hint = hullHint {
+            Text(hint)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 7)
+                .glassEffect(in: .rect(cornerRadius: 18))
+                .transition(.opacity)
+        } else if hasResult, !isAnimating, !isManualStepping,
+                  (mode != .partition || (!isBuildingField && activeDrag == nil)),
+                  (showVerdict || tutorialStep != nil) {
+            verdictPill
+                .transition(.opacity.combined(with: .scale(scale: 0.95)))
+        } else if mode == .basic, !hasRun, !isAnimating, hullPoints.count >= 3, tutorialStep == nil {
+            Text("Drag p or any corner, then press Run")
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 7)
+                .glassEffect(in: .rect(cornerRadius: 18))
+                .transition(.opacity)
+        }
+    }
+
+    private func selectedPointPill(for target: DragTarget) -> some View {
+        let label: String = {
+            switch target {
+            case .hull(let idx):
+                return mode == .basic ? "Corner \(vertexName(idx))" : "Vertex"
+            case .start:
+                return "Iterate"
+            case .query:
+                return "Target p"
+            }
+        }()
+
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) {
+                Text(label)
+                    .font(.subheadline.weight(.medium))
+                    .fixedSize(horizontal: true, vertical: false)
+                Button("Remove", role: .destructive) {
+                    removeSelectedPoint()
+                }
+                .font(.subheadline.bold())
+                .fixedSize(horizontal: true, vertical: false)
+                Button {
+                    selectedPoint = nil
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.caption.bold())
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Deselect")
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .glassEffect()
+
+            VStack(spacing: 6) {
+                HStack(spacing: 12) {
+                    Text(label)
+                        .font(.subheadline.weight(.medium))
+                    Spacer(minLength: 4)
+                    Button {
+                        selectedPoint = nil
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.caption.bold())
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Deselect")
+                }
+                Button("Remove", role: .destructive) {
+                    removeSelectedPoint()
+                }
+                .font(.subheadline.bold())
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .glassEffect(in: .rect(cornerRadius: 18))
         }
     }
 
     private var fieldProgressChip: some View {
-        HStack(spacing: 10) {
-            ProgressView(value: fieldProgress)
-                .frame(width: 90)
-            Text("\(mode == .partition ? "Partition" : "Intensity") \(Int(fieldProgress * 100))%")
-                .monospacedDigit()
-            Button("Stop") {
-                cancelFieldBuild()
+        let labelText = "\(mode == .partition ? "Partition" : "Intensity") \(Int(fieldProgress * 100))%"
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) {
+                ProgressView(value: fieldProgress)
+                    .frame(width: 84)
+                Text(labelText)
+                    .monospacedDigit()
+                    .fixedSize(horizontal: true, vertical: false)
+                Button("Stop") {
+                    cancelFieldBuild()
+                }
+                .font(.caption.bold())
+                .fixedSize(horizontal: true, vertical: false)
             }
-            .font(.caption.bold())
-            dismissButton(for: .fieldProgress)
+            .font(.caption)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .glassEffect()
+
+            VStack(spacing: 6) {
+                HStack(spacing: 10) {
+                    Text(labelText)
+                        .monospacedDigit()
+                    Spacer(minLength: 4)
+                    Button("Stop") {
+                        cancelFieldBuild()
+                    }
+                    .font(.caption.bold())
+                }
+                ProgressView(value: fieldProgress)
+            }
+            .font(.caption)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .frame(maxWidth: 280)
+            .glassEffect(in: .rect(cornerRadius: 18))
         }
-        .font(.caption)
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        .glassEffect()
-        // Contain rather than combine so Stop and × stay reachable.
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Computing \(mode == .partition ? "partition" : "intensity plot")")
     }
 
-    /// Membership verdict as a dot beside the menu buttons — green for
-    /// inside the hull, red for outside, orange when every trace hit the
-    /// iteration cap and the run proved nothing — with the number of
-    /// iterations the result took alongside. Shown in every mode once a
-    /// result exists.
-    @ViewBuilder
-    private var resultDot: some View {
-        // Partition waits for the fine field to finish (and the drag to end)
-        // the way Paths waits for the animation, so the count doesn't tick
-        // upward batch by batch or jump between coarse and fine values.
-        let partitionSettled = mode != .partition || (!isBuildingField && activeDrag == nil)
-        if hasResult, !isAnimating, !isManualStepping, partitionSettled, chipVisible(.result) {
-            let inside = membershipResult
-            let iterations = resultIterations ?? 0
-            HStack(spacing: 8) {
-                Circle()
-                    .fill(inside == true ? Color.green : inside == false ? Color.red : Color.orange)
-                    .frame(width: 12, height: 12)
-                Text("\(iterations)")
-                    .font(.subheadline.monospacedDigit().bold())
-                dismissButton(for: .result)
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .glassEffect()
-            .transition(.opacity)
-            .accessibilityElement(children: .contain)
-            .accessibilityLabel(
-                (inside == true ? "Inside the convex hull"
-                 : inside == false ? (mode == .partition ? "Outside the convex hull" : "Outside — witness found")
-                 : "Inconclusive — iteration limit reached")
-                + ", \(iterations) iteration\(iterations == 1 ? "" : "s")"
-            )
-        }
-    }
+    /// Clear membership verdict pill: shows Inside / Outside / Cap along with
+    /// the step count. Tapping in Learn mode re-opens the step breakdown card.
+    private var verdictPill: some View {
+        let inside = membershipResult
+        let iterations = resultIterations ?? 0
+        let icon: String = inside == true ? "checkmark.circle.fill"
+            : inside == false ? "xmark.circle.fill"
+            : "exclamationmark.circle.fill"
+        let tint: Color = inside == true ? .green : inside == false ? .red : .orange
+        let verdictText: String = inside == true ? "Inside"
+            : inside == false ? "Outside"
+            : "Step cap"
+        let stepLabel = "\(iterations) step\(iterations == 1 ? "" : "s")"
 
-    /// Enters wedge-painting mode, where a tap fills the wedge under the
-    /// finger with the chosen color, layered over the palette's coloring.
-    private func paintButton(inToolbar: Bool = false) -> some View {
-        Button {
-            isPaintingWedges.toggle()
-            if isPaintingWedges { isEditingIterates = false }
+        return Button {
+            if mode == .basic, hasRun, !showPivotExplanation {
+                withAnimation(.spring(duration: 0.3)) { showPivotExplanation = true }
+            }
         } label: {
-            Image(systemName: isPaintingWedges ? "paintbrush.fill" : "paintbrush")
-        }
-        .glassButton(inToolbar: inToolbar)
-        .accessibilityLabel(isPaintingWedges ? "Stop painting wedges" : "Paint wedges")
-    }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 7) {
+                    Image(systemName: icon)
+                        .foregroundStyle(tint)
+                    Text(verdictText)
+                        .fontWeight(.semibold)
+                        .fixedSize(horizontal: true, vertical: false)
+                    Text("·")
+                        .foregroundStyle(.secondary)
+                    Text(stepLabel)
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: true, vertical: false)
+                }
+                .font(.subheadline)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 7)
+                .glassEffect()
 
-    @ViewBuilder
-    private var statusChip: some View {
-        if isPaintingWedges && !isAnimating {
-            HStack(spacing: 12) {
-                ColorPicker("Wedge color", selection: $paintColor, supportsOpacity: false)
-                    .labelsHidden()
-                    .frame(width: 32)
-                Label("Tap a wedge to paint it", systemImage: "hand.tap")
-                Button("Clear", role: .destructive) {
-                    wedgeOverrides = [:]
-                }
-                .disabled(wedgeOverrides.isEmpty)
-                Button("Done") {
-                    isPaintingWedges = false
-                }
-                .font(.subheadline.bold())
-            }
-            .font(.subheadline)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
-            .glassEffect()
-        } else if isEditingIterates && !isAnimating {
-            HStack(spacing: 12) {
-                if showOutsideHullWarning {
-                    Label("Place iterates inside the hull", systemImage: "exclamationmark.triangle.fill")
-                } else {
-                    Label("Iterates: tap to add, drag to move", systemImage: "square.and.pencil")
-                    Button("Clear", role: .destructive) {
-                        clearIterates()
+                VStack(spacing: 2) {
+                    HStack(spacing: 6) {
+                        Image(systemName: icon)
+                            .foregroundStyle(tint)
+                        Text(verdictText)
+                            .fontWeight(.semibold)
                     }
-                    .disabled(startPoints.isEmpty)
-                    Button("Done") {
-                        isEditingIterates = false
-                    }
-                    .font(.subheadline.bold())
+                    Text(stepLabel)
+                        .font(.caption)
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
                 }
+                .font(.subheadline)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .glassEffect(in: .rect(cornerRadius: 18))
             }
-            .font(.subheadline)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
-            .glassEffect(showOutsideHullWarning
-                         ? .regular.tint(Color.orange.opacity(0.45))
-                         : .regular)
-        } else if isAnimating, chipVisible(.tracing) {
-            HStack(spacing: 12) {
-                Label("Tracing \(trajectories.count) trajector\(trajectories.count == 1 ? "y" : "ies")…", systemImage: "point.bottomleft.forward.to.point.topright.scurvepath")
-                Button("Stop") {
-                    stopTrace()
-                }
-                .font(.subheadline.bold())
-                dismissButton(for: .tracing)
-            }
-            .font(.subheadline)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
-            .glassEffect()
-        } else if let hint = hullHint, !dismissedChips.contains(.status) {
-            // A greyed Run button needs explaining, so this hint ignores the
-            // chip setting; it disappears on its own once the hull is valid.
-            statusText(hint)
-        } else if mode == .basic, !hullPoints.isEmpty, !isAnimating, chipVisible(.status) {
-            // Only Basic narrates its idle state; the other modes let the
-            // picture and the result pill speak for themselves.
-            statusText(basicStatus)
         }
-    }
-
-    private func statusText(_ text: String) -> some View {
-        HStack(spacing: 10) {
-            Text(text)
-                .foregroundStyle(.secondary)
-            dismissButton(for: .status)
-        }
-        .font(.subheadline)
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        .glassEffect()
+        .buttonStyle(.plain)
+        .accessibilityLabel(
+            (inside == true ? "Inside the convex hull"
+             : inside == false ? (mode == .partition ? "Outside the convex hull" : "Outside — witness found")
+             : "Inconclusive — iteration limit reached")
+            + ", \(stepLabel)"
+        )
     }
 
     /// Why Run is disabled when the hull is the reason: too few points, or
@@ -1420,9 +1504,6 @@ struct ContentView: View {
         let n = hullPoints.count
         if mode == .basic {
             if n < 3 { return "\(n) of 3 triangle points" }
-            // Everything downstream tests the convex hull, not the raw
-            // count — collinear points have no interior, so the chip must
-            // not announce a triangle that doesn't exist.
             if convexHull(of: hullPoints).count < 3 {
                 return "Corners are on one line — drag one to open the triangle"
             }
@@ -1433,19 +1514,8 @@ struct ContentView: View {
         return nil
     }
 
-    /// Basic mode's idle status once the triangle exists: the run summary,
-    /// or a nudge to Run.
-    private var basicStatus: String {
-        // After a run, account for the steps so the strategies can be
-        // compared by eye: how many steps, and of which kinds.
-        if hasRun, !isManualStepping, let summary = stepSummary {
-            return summary
-        }
-        return "Triangle ready — drag the corners, target, or start square, then Run"
-    }
-
-    /// The step the pivot demo and explanation card are focused on: the
-    /// one being traced while animating, else the one the user paged to.
+    /// The step the pivot demo and step card are focused on: the one being
+    /// traced while animating, else the one the user paged to.
     private func focusedStepIndex(at date: Date, stepCount: Int) -> Int {
         guard stepCount > 0 else { return 0 }
         if isAnimating, let start = runStart {
@@ -1453,106 +1523,6 @@ struct ContentView: View {
             return min(max(Int(progress), 0), stepCount - 1)
         }
         return min(max(reviewedStep, 0), stepCount - 1)
-    }
-
-    /// Basic mode's small "why this pivot" card. While the trace animates it
-    /// narrates the step being drawn; afterwards it pages through the run,
-    /// and the pivot demo highlights whichever step is showing.
-    ///
-    /// In manual stepping the card is also the controller: Next takes the
-    /// step it is describing, Back undoes it, and the trace on the canvas
-    /// grows one segment at a time.
-    @ViewBuilder
-    private var pivotExplanationCard: some View {
-        if mode == .basic, showPivotExplanation || isManualRun, tutorialStep == nil,
-           let trajectory = trajectories.first, !trajectory.steps.isEmpty {
-            TimelineView(.animation(minimumInterval: 0.1, paused: !isAnimating)) { timeline in
-                let steps = trajectory.steps
-                let manual = isManualRun
-                let taken = min(revealedSteps, steps.count)
-                let index = manual ? min(taken, steps.count - 1)
-                                   : focusedStepIndex(at: timeline.date, stepCount: steps.count)
-                let step = steps[index]
-                let pending = manual && taken < steps.count
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 14) {
-                        Text(pending ? "Next: step \(index + 1) of \(steps.count) · \(step.kind.label)"
-                                     : "Step \(index + 1) of \(steps.count) · \(step.kind.label)")
-                            .font(.subheadline.bold())
-                            .monospacedDigit()
-                        Spacer()
-                        if manual {
-                            Button {
-                                revealManualSteps(taken - 1)
-                            } label: {
-                                Image(systemName: "chevron.left")
-                            }
-                            .disabled(taken == 0)
-                            .accessibilityLabel("Back one step")
-                            Button {
-                                revealManualSteps(taken + 1)
-                            } label: {
-                                Label("Next", systemImage: "chevron.right")
-                                    .labelStyle(.titleAndIcon)
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .buttonBorderShape(.capsule)
-                            .controlSize(.small)
-                            .disabled(!pending)
-                            .accessibilityLabel("Take the next step")
-                            if pending {
-                                Button("Skip to end") {
-                                    revealManualSteps(steps.count)
-                                }
-                                .font(.caption)
-                            }
-                        } else {
-                            if !isAnimating {
-                                Button {
-                                    reviewedStep = index - 1
-                                } label: {
-                                    Image(systemName: "chevron.left")
-                                }
-                                .disabled(index == 0)
-                                .accessibilityLabel("Previous step")
-                                Button {
-                                    reviewedStep = index + 1
-                                } label: {
-                                    Image(systemName: "chevron.right")
-                                }
-                                .disabled(index == steps.count - 1)
-                                .accessibilityLabel("Next step")
-                            }
-                            Button {
-                                withAnimation(.easeInOut(duration: 0.2)) { showPivotExplanation = false }
-                            } label: {
-                                Image(systemName: "xmark")
-                            }
-                            .accessibilityLabel("Hide pivot explanation")
-                        }
-                    }
-                    .font(.subheadline)
-                    Text(step.reason)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if manual, !pending {
-                        Text(trajectory.outcome == .converged
-                             ? "The iterate reached p: p is inside the triangle."
-                             : trajectory.outcome == .witness
-                                ? "No valid pivot is left: the iterate is a witness, so p is outside."
-                                : "The iteration cap was reached without a verdict.")
-                            .font(.caption.bold())
-                    }
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-                .frame(maxWidth: 440)
-                .glassEffect(in: .rect(cornerRadius: 16))
-                .accessibilityElement(children: .combine)
-            }
-            .transition(.opacity)
-        }
     }
 
     /// Reveals a manual run up to `count` steps, with a tick for each step
@@ -1584,215 +1554,74 @@ struct ContentView: View {
         return counts.count > 1 ? "\(head): \(counts.joined(separator: ", "))" : head
     }
 
-    private func iterateMenu(inToolbar: Bool = false) -> some View {
-        Menu {
-            Picker("Iterates", selection: $iterateScheme) {
-                Section("Deterministic") {
-                    Text(IterateScheme.border.name).tag(IterateScheme.border)
-                    Text(IterateScheme.corners.name).tag(IterateScheme.corners)
-                    Text(IterateScheme.pointsOfS.name).tag(IterateScheme.pointsOfS)
-                }
-                Section("Patterned") {
-                    Text(IterateScheme.ring.name).tag(IterateScheme.ring)
-                    Text(IterateScheme.grid.name).tag(IterateScheme.grid)
-                    Text(IterateScheme.spiral.name).tag(IterateScheme.spiral)
-                }
-                Section {
-                    Text(IterateScheme.random.name).tag(IterateScheme.random)
-                    Text(IterateScheme.custom.name).tag(IterateScheme.custom)
-                }
-            }
-            Divider()
-            Toggle("Edit iterates", isOn: editIteratesBinding)
-        } label: {
-            Image(systemName: "square.grid.3x3.topleft.filled")
-        }
-        .glassMenuButton(inToolbar: inToolbar)
-        .accessibilityLabel("Iterate scheme")
-    }
-
-    /// Picks how a finished Paths run is shown: the bare trajectories, the
-    /// palette-filled regions between them, or the iteration-intensity
-    /// field. The same choice lives under Settings.
-    private func coloringMenu(inToolbar: Bool = false) -> some View {
-        Menu {
-            Picker("Coloring", selection: $coloringMode) {
-                ForEach(ColoringMode.allCases) { coloring in
-                    Label(coloring.rawValue, systemImage: coloring.symbol).tag(coloring)
-                }
-            }
-        } label: {
-            Image(systemName: coloringMode.symbol)
-        }
-        .glassMenuButton(inToolbar: inToolbar)
-        .accessibilityLabel("Coloring: \(coloringMode.rawValue)")
-    }
-
-    /// Quick access to the anti-zig-zag step strategies from the paper; the
-    /// same choice, with a fuller description, lives under Settings.
-    private func strategyMenu(inToolbar: Bool = false) -> some View {
-        Menu {
-            Picker("Step strategy", selection: $stepStrategy) {
-                ForEach(StepStrategy.allCases) { strategy in
-                    Label(strategy.name, systemImage: strategy.symbol).tag(strategy)
-                }
-            }
-            if stepStrategy == .block {
-                Divider()
-                Picker("Block size", selection: $blockSize) {
-                    ForEach(StepStrategy.blockSizes, id: \.self) { k in
-                        Text("k = \(k)").tag(k)
-                    }
-                }
-                .pickerStyle(.menu)
-            }
-        } label: {
-            Image(systemName: stepStrategy.symbol)
-        }
-        .glassMenuButton(inToolbar: inToolbar)
-        .accessibilityLabel("Step strategy: \(stepStrategy.name)")
-    }
-
-    /// Gates edit mode behind having a hull to edit inside: without at least
-    /// three hull points there is no interior for the iterates to live in.
-    private var editIteratesBinding: Binding<Bool> {
-        Binding(
-            get: { isEditingIterates },
-            set: { wantsOn in
-                if wantsOn && convexHull(of: hullPoints).count < 3 {
-                    showAddHullPointsAlert = true
-                } else {
-                    isEditingIterates = wantsOn
-                    if wantsOn { isPaintingWedges = false }
-                }
-            }
-        )
-    }
-
-    private func shareButton(inToolbar: Bool = false) -> some View {
-        Button(action: sharePoster) {
-            if isRenderingPoster {
-                ProgressView()
-            } else {
-                Image(systemName: "square.and.arrow.up")
-            }
-        }
-        .glassButton(inToolbar: inToolbar)
-        .disabled(!hasResult || isAnimating || isRenderingPoster)
-        .accessibilityLabel(isRenderingPoster ? "Rendering poster" : "Export poster")
-    }
-
-    private func infoButton(inToolbar: Bool = false) -> some View {
-        Button {
-            showInfo.toggle()
-        } label: {
-            Image(systemName: "info")
-        }
-        .glassButton(inToolbar: inToolbar)
-        .accessibilityLabel("About Triangulography")
-        .popover(isPresented: $showInfo) {
-            infoContent
-                .keepPopoverCompact()
-        }
-    }
-
-    private var infoContent: some View {
-        ScrollView {
-            infoText
-        }
-        .frame(idealWidth: 340, maxHeight: 460)
-    }
-
-    private var infoText: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("About Triangulography")
-                .font(.headline)
-            Text("The Triangulography app is based on Kalantari's Triangle Algorithm, which addresses a simple geometric question: Does a given point p lie in the convex hull of a set of n given points v₁, v₂, …, vₙ?")
-            Text("To picture the convex hull, imagine hammering a nail into a flat board at each of the given points. Stretch a rubber band around all the nails, then let it tighten. The band wraps snugly around the outermost nails, keeping every nail inside or on the band. The rubber band and the entire region inside it form the convex hull of the points.")
-            Text("Now imagine that p is the villain's location and p′ is Spider-Man's current position. Spider-Man can start anywhere inside or on the boundary of the convex hull. He cannot move directly toward the villain. Instead, he must use one of the given points as a pivot to move closer. A point v qualifies as a pivot if its distance from Spider-Man's current position p′ is at least its distance from the villain's location p.")
-            Text("Once he chooses a pivot v, Spider-Man shoots a web to it and pulls himself along the line segment from p′ to v, stopping at the point closest to the villain. This becomes his new position, and he repeats the process.")
-            Text("If the villain lies in the convex hull, Spider-Man can get as close to him as desired. However, if at any stage Spider-Man cannot find a pivot, his current position becomes a witness that the villain lies outside the convex hull and is beyond his reach.")
-            Text("The same algorithm works in any dimension. In this app, we work in two dimensions so that we can visualize the movements and turn them into art. Connecting Spider-Man's successive positions traces a path, and different starting positions can produce different paths.")
-            Text("If progress becomes too slow, we can introduce additional points to use as pivots, such as the midpoints of pairs of the original points. These new points lie within the existing convex hull, so adding them does not change it.")
-            Text("One way to create art is to choose several starting positions and draw the corresponding paths. Where these paths intersect, they can enclose regions that we color. Different starting positions, pivot choices, and coloring schemes offer many possibilities for creating geometric art.")
-            Text("The app allows you to select the points as you wish by tapping the screen. It also allows you to select preselected points on specific shapes such as star, square, circle, ellipse, diamond, hexagon.")
-            Divider()
-            Text("Intensity plot")
-                .font(.headline)
-            Text("The Iteration intensity coloring ignores the visible iterates and instead samples a fine grid of thousands of points across the hull's interior, running the algorithm from every one. The more steps a point needs to converge or reach a witness, the deeper it is painted in the theme's accent color.")
-            Text("The plot is computed in batches in the background and sweeps in as it builds — you can stop it at any time and keep the partial result. It recomputes coarsely while you drag, then refines when you let go.")
-            Divider()
-            legendRows
-            Divider()
-            Button {
-                showInfo = false
-                showHelp = true
-            } label: {
-                Label("Show quick guide", systemImage: "questionmark.circle")
-            }
-        }
-        .font(.callout)
-        .padding()
-    }
-
-    private var legendRows: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Label("Dots — hull vertices (tap to add, drag to move)", systemImage: "circle.fill")
-                .foregroundStyle(palette.vertex)
-            Label("Dot — target point (drag to move)", systemImage: "circlebadge.fill")
-                .foregroundStyle(palette.target)
-            Label("Squares — the starting iterates (pick a scheme or edit them)", systemImage: "square.fill")
-                .foregroundStyle(.secondary)
-            Label("✕ — witness: the point is outside", systemImage: "xmark")
-                .foregroundStyle(palette.line)
-            Label("Gradient — deeper color, more iterations (intensity mode)", systemImage: "circle.lefthalf.filled")
-                .foregroundStyle(palette.intensityBase)
-        }
-        .font(.footnote)
-    }
-
     // MARK: Tutorial
 
     /// Switches to the chosen mode on a blank canvas and begins that
     /// mode's walkthrough.
     private func startTutorial(for flowMode: AppMode = .basic) {
-        showHelp = false
-        hasSeenHelpOverlay = true
-        showSettings = false
+        showGuide = false
+        showCustomize = false
         isAmbient = false
+        hasUserEditedCanvas = true
         mode = flowMode
-        // The Paths walkthrough starts with bare paths and introduces the
-        // coloring button partway through.
         if flowMode == .paths { coloringMode = .paths }
-        clearAll()
+        clearAll(recordUndo: false)
         withAnimation(.spring(duration: 0.35)) { tutorialStep = .first(for: flowMode) }
     }
 
-    /// One step of the walkthrough, pinned above the control bar so the
-    /// canvas stays fully visible and interactive.
+    /// One step of the walkthrough, pinned above the dock so the canvas stays
+    /// fully visible and interactive.
     private func tutorialCard(_ step: TutorialStep) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Label("\(step.flow.title) tutorial", systemImage: "graduationcap.fill")
-                    .font(.caption.bold())
-                Spacer()
-                Text("\(step.indexInFlow + 1) of \(step.flowLength)")
-                    .font(.caption)
-                    .monospacedDigit()
+            ViewThatFits(in: .horizontal) {
+                HStack {
+                    Label("\(step.flow.title) tutorial", systemImage: "graduationcap.fill")
+                        .font(.caption.bold())
+                        .fixedSize(horizontal: true, vertical: false)
+                    Spacer()
+                    Text("\(step.indexInFlow + 1) of \(step.flowLength)")
+                        .font(.caption)
+                        .monospacedDigit()
+                        .fixedSize(horizontal: true, vertical: false)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Label("\(step.flow.title) tutorial", systemImage: "graduationcap.fill")
+                        .font(.caption.bold())
+                    Text("\(step.indexInFlow + 1) of \(step.flowLength)")
+                        .font(.caption)
+                        .monospacedDigit()
+                }
             }
             .foregroundStyle(.secondary)
-            Text(step.instruction(inside: tutorialVerdict))
-                .font(.subheadline)
-                .fixedSize(horizontal: false, vertical: true)
-            HStack {
-                Button("End tutorial") {
-                    withAnimation(.spring(duration: 0.35)) { tutorialStep = nil }
+
+            FittingScrollBox(maxHeight: isAccessibilityText ? 150 : 200) {
+                Text(step.instruction(inside: tutorialVerdict))
+                    .font(.subheadline)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            ViewThatFits(in: .horizontal) {
+                HStack {
+                    Button("End tutorial") {
+                        withAnimation(.spring(duration: 0.35)) { tutorialStep = nil }
+                    }
+                    .fixedSize(horizontal: true, vertical: false)
+                    Spacer()
+                    Button(step.next == nil ? "Done" : "Next") {
+                        withAnimation(.spring(duration: 0.35)) { tutorialStep = step.next }
+                    }
+                    .font(.subheadline.bold())
+                    .fixedSize(horizontal: true, vertical: false)
                 }
-                Spacer()
-                Button(step.next == nil ? "Done" : "Next") {
-                    withAnimation(.spring(duration: 0.35)) { tutorialStep = step.next }
+                VStack(alignment: .leading, spacing: 8) {
+                    Button(step.next == nil ? "Done" : "Next") {
+                        withAnimation(.spring(duration: 0.35)) { tutorialStep = step.next }
+                    }
+                    .font(.subheadline.bold())
+                    Button("End tutorial") {
+                        withAnimation(.spring(duration: 0.35)) { tutorialStep = nil }
+                    }
                 }
-                .font(.subheadline.bold())
             }
             .font(.subheadline)
         }
@@ -1802,7 +1631,7 @@ struct ContentView: View {
         .transition(.move(edge: .bottom).combined(with: .opacity))
     }
 
-    // MARK: Control bar
+    // MARK: Bottom dock
 
     private var runDisabled: Bool {
         guard !isAnimating, queryPoint != nil else { return true }
@@ -1816,32 +1645,10 @@ struct ContentView: View {
         }
     }
 
-    /// Basic mode's stepping style: let the trace play, or take it one
-    /// step per tap. Segmented on iOS; on macOS a segmented picker inside
-    /// the glass control bar collapses to a single segment, so the Mac
-    /// gets a glass pop-up menu instead.
-    private var steppingPicker: some View {
-        let picker = Picker("Stepping", selection: $manualStepping) {
-            Text("Auto").tag(false)
-            Text("Step").tag(true)
-        }
-        .labelsHidden()
-        .accessibilityLabel("Stepping style")
-#if os(macOS)
-        return picker
-            .pickerStyle(.menu)
-            .fixedSize()
-            .glassEffect()
-#else
-        return picker
-            .pickerStyle(.segmented)
-            .frame(width: 130)
-#endif
-    }
-
-    /// The Run button's action, shared with the menu bar: stop whatever is
-    /// in flight, otherwise start a run.
+    /// The Run button's action, shared with keyboard shortcuts: stop whatever
+    /// is in flight, otherwise start a run.
     private func runOrStop() {
+        selectedPoint = nil
         if isAnimating {
             stopTrace()
         } else if isBuildingField {
@@ -1851,54 +1658,456 @@ struct ContentView: View {
         }
     }
 
-    private var controlBar: some View {
-        GlassEffectContainer(spacing: 14) {
-            HStack(spacing: 14) {
-                // While a trace animates or a field builds, Run becomes
-                // Stop, so a long run can always be interrupted even with
-                // the status chips hidden.
-                let busy = isAnimating || isBuildingField
-                Button(action: runOrStop) {
-                    Label(busy ? "Stop" : hasResult ? "Replay" : "Run",
-                          systemImage: busy ? "stop.fill" : hasResult ? "arrow.clockwise" : "play.fill")
-                        .frame(minWidth: 70)
-                }
-                .buttonStyle(.glassProminent)
-                .disabled(!busy && runDisabled)
+    /// A single cohesive bottom dock that morphs cleanly between contextual
+    /// tools (Paint wedges, Edit iterates), Learn's unified step card, and
+    /// the standard labeled controls — never stacking multiple bars.
+    @ViewBuilder
+    private var bottomDock: some View {
+        if isPaintingWedges && !isAnimating {
+            paintDock
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+        } else if isEditingIterates && !isAnimating {
+            iterateEditDock
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+        } else if mode == .basic, tutorialStep == nil,
+                  hasRun, (isManualRun || showPivotExplanation || isAnimating),
+                  let trajectory = trajectories.first, !trajectory.steps.isEmpty {
+            learnStepCard(for: trajectory)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+        } else {
+            standardDock
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+        }
+    }
 
-                // Basic mode is the hand-placed triangle; the sampled shapes
-                // belong to the richer tiers. It gets the stepping style
-                // instead: let the trace play, or take it one step per tap.
-                if mode == .basic {
-                    steppingPicker
-                } else {
-                    shapeMenu
-                }
-
-                // A way out for a user who has lost track of the modes,
-                // strategies, and colorings: back to a blank first launch.
-                Button {
-                    showRestartConfirmation = true
-                } label: {
-                    Image(systemName: "arrow.counterclockwise")
-                }
-                .buttonStyle(.glass)
-                .accessibilityLabel("Restart from scratch")
-                .confirmationDialog("Restart from scratch?", isPresented: $showRestartConfirmation, titleVisibility: .visible) {
-                    Button("Restart", role: .destructive, action: restart)
-                    Button("Cancel", role: .cancel) { }
-                } message: {
-                    Text("Clears the canvas and returns every mode, strategy, coloring, and appearance setting to its default.")
+    private var paintDock: some View {
+        GlassEffectContainer(spacing: 10) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) {
+                    paintPromptBadge(fixedSingleLine: true)
+                        .glassEffect()
+                        .glassEffectID("dockPrimary", in: dockNamespace)
+                    paintActionButtons(fixedSingleLine: true)
                 }
 
-                moreMenu
+                VStack(spacing: 8) {
+                    paintPromptBadge(fixedSingleLine: false)
+                        .glassEffect(in: .rect(cornerRadius: 18))
+                        .glassEffectID("dockPrimary", in: dockNamespace)
+                    HStack(spacing: 10) {
+                        paintActionButtons(fixedSingleLine: false)
+                    }
+                }
+            }
+            .font(.subheadline.weight(.medium))
+            .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+        }
+    }
+
+    private func paintPromptBadge(fixedSingleLine: Bool) -> some View {
+        HStack(spacing: 10) {
+            ColorPicker("Wedge color", selection: $paintColor, supportsOpacity: false)
+                .labelsHidden()
+                .frame(width: 28)
+            Text("Tap wedge to paint")
+                .font(.subheadline)
+                .fixedSize(horizontal: fixedSingleLine, vertical: !fixedSingleLine)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+    }
+
+    @ViewBuilder
+    private func paintActionButtons(fixedSingleLine: Bool) -> some View {
+        Button("Clear", role: .destructive) {
+            recordUndoSnapshot()
+            wedgeOverrides = [:]
+        }
+        .fixedSize(horizontal: fixedSingleLine, vertical: false)
+        .buttonStyle(.glass)
+        .disabled(wedgeOverrides.isEmpty)
+
+        Button("Done") {
+            isPaintingWedges = false
+        }
+        .fixedSize(horizontal: fixedSingleLine, vertical: false)
+        .buttonStyle(.glassProminent)
+    }
+
+    private var iterateEditDock: some View {
+        GlassEffectContainer(spacing: 10) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) {
+                    iterateEditPromptBadge(fixedSingleLine: true)
+                        .glassEffect(showOutsideHullWarning
+                                     ? .regular.tint(Color.orange.opacity(0.45))
+                                     : .regular)
+                        .glassEffectID("dockPrimary", in: dockNamespace)
+                    iterateEditActionButtons(fixedSingleLine: true)
+                }
+
+                VStack(spacing: 8) {
+                    iterateEditPromptBadge(fixedSingleLine: false)
+                        .glassEffect(showOutsideHullWarning
+                                     ? .regular.tint(Color.orange.opacity(0.45))
+                                     : .regular,
+                                     in: .rect(cornerRadius: 18))
+                        .glassEffectID("dockPrimary", in: dockNamespace)
+                    HStack(spacing: 10) {
+                        iterateEditActionButtons(fixedSingleLine: false)
+                    }
+                }
+            }
+            .font(.subheadline.weight(.medium))
+            .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+        }
+    }
+
+    private func iterateEditPromptBadge(fixedSingleLine: Bool) -> some View {
+        Group {
+            if showOutsideHullWarning {
+                Label("Place inside hull", systemImage: "exclamationmark.triangle.fill")
+            } else {
+                Label("Tap inside hull", systemImage: "square.and.pencil")
+            }
+        }
+        .font(.subheadline)
+        .fixedSize(horizontal: fixedSingleLine, vertical: !fixedSingleLine)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 9)
+    }
+
+    @ViewBuilder
+    private func iterateEditActionButtons(fixedSingleLine: Bool) -> some View {
+        Button("Clear", role: .destructive) {
+            clearIterates()
+        }
+        .fixedSize(horizontal: fixedSingleLine, vertical: false)
+        .buttonStyle(.glass)
+        .disabled(startPoints.isEmpty)
+
+        Button("Done") {
+            selectedPoint = nil
+            isEditingIterates = false
+        }
+        .fixedSize(horizontal: fixedSingleLine, vertical: false)
+        .buttonStyle(.glassProminent)
+    }
+
+    /// Unified Learn-mode step walkthrough bar replacing the separate control
+    /// bar and floating pivot card during and after a trace.
+    private func learnStepCard(for trajectory: Trajectory) -> some View {
+        TimelineView(.animation(minimumInterval: 0.1, paused: !isAnimating)) { timeline in
+            let steps = trajectory.steps
+            let manual = isManualRun
+            let taken = min(revealedSteps, steps.count)
+            let index = manual ? min(taken, steps.count - 1)
+                               : focusedStepIndex(at: timeline.date, stepCount: steps.count)
+            let step = steps[index]
+            let pending = manual && taken < steps.count
+
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .top, spacing: 10) {
+                    Text(pending ? "Next: step \(index + 1)/\(steps.count) · \(step.kind.label)"
+                                 : "Step \(index + 1)/\(steps.count) · \(step.kind.label)")
+                        .font(.subheadline.bold())
+                        .monospacedDigit()
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    Spacer(minLength: 4)
+
+                    if isAnimating {
+                        Button("Stop", action: stopTrace)
+                            .font(.caption.bold())
+                            .buttonStyle(.borderedProminent)
+                            .buttonBorderShape(.capsule)
+                            .controlSize(.small)
+                    } else {
+                        HStack(spacing: 8) {
+                            Button {
+                                customizeTab = .algorithm
+                                showCustomize.toggle()
+                            } label: {
+                                Image(systemName: "slider.horizontal.3")
+                                    .frame(minWidth: 28, minHeight: 28)
+                            }
+                            .buttonStyle(.plain)
+                            .foregroundStyle(.secondary)
+                            .accessibilityLabel("Algorithm rules")
+
+                            if !manual || !pending {
+                                Button {
+                                    withAnimation(.spring(duration: 0.25)) {
+                                        showPivotExplanation = false
+                                        if manual { revealedSteps = totalSteps }
+                                    }
+                                } label: {
+                                    Image(systemName: "xmark.circle.fill")
+                                        .foregroundStyle(.secondary)
+                                        .frame(minWidth: 28, minHeight: 28)
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("Collapse step card")
+                            }
+                        }
+                    }
+                }
+
+                FittingScrollBox(maxHeight: isAccessibilityText ? 150 : 200) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(step.reason)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+
+                        if manual, !pending {
+                            Text(trajectory.outcome == .converged
+                                 ? "The iterate reached p — p is inside the triangle."
+                                 : trajectory.outcome == .witness
+                                    ? "No valid pivot remains — the iterate is a witness proving p is outside."
+                                    : "The iteration cap was reached without a verdict.")
+                                .font(.caption.bold())
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+
+                if !isAnimating {
+                    learnStepFooter(manual: manual, pending: pending, taken: taken, index: index, stepCount: steps.count)
+                        .font(.subheadline.weight(.medium))
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .frame(maxWidth: 460)
+            .glassEffect(in: .rect(cornerRadius: 22))
+        }
+    }
+
+    @ViewBuilder
+    private func learnStepFooter(manual: Bool, pending: Bool, taken: Int, index: Int, stepCount: Int) -> some View {
+        if manual {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) {
+                    manualBackButton(taken: taken)
+                    manualPrimaryButton(pending: pending, taken: taken, fixedLabel: true)
+                    Spacer(minLength: 4)
+                    if pending {
+                        manualSkipButton(stepCount: stepCount, fixedLabel: true)
+                    }
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 10) {
+                        manualBackButton(taken: taken)
+                        manualPrimaryButton(pending: pending, taken: taken, fixedLabel: false)
+                    }
+                    if pending {
+                        manualSkipButton(stepCount: stepCount, fixedLabel: false)
+                    }
+                }
+            }
+        } else {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) {
+                    autoStepNavButtons(index: index, stepCount: stepCount)
+                    Spacer(minLength: 4)
+                    Button(action: runOrStop) {
+                        Label("Replay", systemImage: "arrow.clockwise")
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+                    .buttonStyle(.glassProminent)
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 10) {
+                        autoStepNavButtons(index: index, stepCount: stepCount)
+                    }
+                    Button(action: runOrStop) {
+                        Label("Replay", systemImage: "arrow.clockwise")
+                    }
+                    .buttonStyle(.glassProminent)
+                }
             }
         }
     }
 
-    /// Replaces the vertex set S: random points on the boundary of a preset
-    /// shape, or a fully random example composition.
-    private var shapeMenu: some View {
+    private func manualBackButton(taken: Int) -> some View {
+        Button {
+            revealManualSteps(taken - 1)
+        } label: {
+            Image(systemName: "chevron.left")
+                .frame(minWidth: 24)
+        }
+        .buttonStyle(.glass)
+        .disabled(taken == 0)
+        .accessibilityLabel("Back one step")
+    }
+
+    @ViewBuilder
+    private func manualPrimaryButton(pending: Bool, taken: Int, fixedLabel: Bool) -> some View {
+        if pending {
+            Button {
+                revealManualSteps(taken + 1)
+            } label: {
+                Label("Next step", systemImage: "chevron.right")
+                    .fixedSize(horizontal: fixedLabel, vertical: false)
+            }
+            .buttonStyle(.glassProminent)
+        } else {
+            Button(action: runOrStop) {
+                Label("Replay", systemImage: "arrow.clockwise")
+                    .fixedSize(horizontal: fixedLabel, vertical: false)
+            }
+            .buttonStyle(.glassProminent)
+        }
+    }
+
+    private func manualSkipButton(stepCount: Int, fixedLabel: Bool) -> some View {
+        Button("Skip") {
+            revealManualSteps(stepCount)
+        }
+        .font(.caption.weight(.medium))
+        .foregroundStyle(.secondary)
+        .fixedSize(horizontal: fixedLabel, vertical: false)
+    }
+
+    @ViewBuilder
+    private func autoStepNavButtons(index: Int, stepCount: Int) -> some View {
+        Button {
+            reviewedStep = index - 1
+        } label: {
+            Image(systemName: "chevron.left")
+                .frame(minWidth: 24)
+        }
+        .buttonStyle(.glass)
+        .disabled(index == 0)
+        .accessibilityLabel("Previous step")
+
+        Button {
+            reviewedStep = index + 1
+        } label: {
+            Image(systemName: "chevron.right")
+                .frame(minWidth: 24)
+        }
+        .buttonStyle(.glass)
+        .disabled(index == stepCount - 1)
+        .accessibilityLabel("Next step")
+    }
+
+    private var standardDock: some View {
+        GlassEffectContainer(spacing: 8) {
+            ViewThatFits(in: .horizontal) {
+                // Single-row dock whenever all full button labels fit without clipping.
+                HStack(spacing: 8) {
+                    dockRunButton(fixedSingleLine: true)
+                    if mode == .basic {
+                        steppingMenu(fixedSingleLine: true)
+                        dockRulesButton(fixedSingleLine: true)
+                        if hasRun && !showPivotExplanation {
+                            dockStepListButton
+                        }
+                    } else {
+                        shapeMenu(fixedSingleLine: true)
+                        dockStyleButton(fixedSingleLine: true)
+                    }
+                    moreMenu
+                }
+
+                // Clean two-row fallback at larger text sizes so every button
+                // keeps its full readable title with zero truncation.
+                VStack(spacing: 8) {
+                    HStack(spacing: 8) {
+                        dockRunButton(fixedSingleLine: false)
+                        if mode == .basic {
+                            steppingMenu(fixedSingleLine: false)
+                        } else {
+                            shapeMenu(fixedSingleLine: false)
+                        }
+                    }
+                    HStack(spacing: 8) {
+                        if mode == .basic {
+                            dockRulesButton(fixedSingleLine: false)
+                            if hasRun && !showPivotExplanation {
+                                dockStepListButton
+                            }
+                        } else {
+                            dockStyleButton(fixedSingleLine: false)
+                        }
+                        moreMenu
+                    }
+                }
+            }
+            .font(.subheadline.weight(.medium))
+            .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+        }
+    }
+
+    private func dockRunButton(fixedSingleLine: Bool) -> some View {
+        let busy = isAnimating || isBuildingField
+        return Button(action: runOrStop) {
+            Label(busy ? "Stop" : hasResult ? "Replay" : "Run",
+                  systemImage: busy ? "stop.fill" : hasResult ? "arrow.clockwise" : "play.fill")
+                .lineLimit(1)
+                .fixedSize(horizontal: fixedSingleLine, vertical: false)
+        }
+        .buttonStyle(.glassProminent)
+        .disabled(!busy && runDisabled)
+        .glassEffectID("dockPrimary", in: dockNamespace)
+    }
+
+    private func dockRulesButton(fixedSingleLine: Bool) -> some View {
+        Button {
+            customizeTab = .algorithm
+            showCustomize.toggle()
+        } label: {
+            Label("Rules", systemImage: "slider.horizontal.3")
+                .lineLimit(1)
+                .fixedSize(horizontal: fixedSingleLine, vertical: false)
+        }
+        .buttonStyle(.glass)
+    }
+
+    private var dockStepListButton: some View {
+        Button {
+            withAnimation(.spring(duration: 0.3)) { showPivotExplanation = true }
+        } label: {
+            Image(systemName: "list.number")
+        }
+        .buttonStyle(.glass)
+        .accessibilityLabel("Show step walkthrough")
+    }
+
+    private func dockStyleButton(fixedSingleLine: Bool) -> some View {
+        Button {
+            customizeTab = .style
+            showCustomize.toggle()
+        } label: {
+            Label("Style", systemImage: "slider.horizontal.3")
+                .lineLimit(1)
+                .fixedSize(horizontal: fixedSingleLine, vertical: false)
+        }
+        .buttonStyle(.glass)
+        .tint(showCustomize ? Color.accentColor : nil)
+    }
+
+    private func steppingMenu(fixedSingleLine: Bool) -> some View {
+        Menu {
+            Picker("Stepping", selection: $manualStepping) {
+                Label("Auto play", systemImage: "play").tag(false)
+                Label("Step by step", systemImage: "forward.frame").tag(true)
+            }
+        } label: {
+            Label(manualStepping ? "Step" : "Auto",
+                  systemImage: manualStepping ? "forward.frame" : "play")
+                .lineLimit(1)
+                .fixedSize(horizontal: fixedSingleLine, vertical: false)
+        }
+        .glassMenuButton()
+        .accessibilityLabel("Stepping style: \(manualStepping ? "Step by step" : "Auto play")")
+    }
+
+    /// Replaces the vertex set S with points on a preset shape or a random example.
+    private func shapeMenu(fixedSingleLine: Bool) -> some View {
         Menu {
             ForEach(ShapePreset.allCases) { shape in
                 Button {
@@ -1908,27 +2117,37 @@ struct ContentView: View {
                 }
             }
             Divider()
-            Button(action: randomExample) {
+            Button {
+                randomExample()
+            } label: {
                 Label("Random", systemImage: "die.face.5")
             }
         } label: {
-            Image(systemName: "square.on.circle")
+            Label("Shapes", systemImage: "square.on.circle")
+                .lineLimit(1)
+                .fixedSize(horizontal: fixedSingleLine, vertical: false)
         }
         .glassMenuButton()
         .accessibilityLabel("Shape presets")
     }
 
-    /// Secondary actions folded into one overflow button so the bar stays
-    /// uncrowded on small screens.
+    /// Secondary actions tucked cleanly out of the main canvas flow.
     private var moreMenu: some View {
         Menu {
-            Button {
-                // Ambient takes over the whole canvas; a tutorial in
-                // progress can't continue underneath it.
-                tutorialStep = nil
-                isAmbient = true
-            } label: {
-                Label("Ambient mode", systemImage: "sparkles")
+            if mode == .basic {
+                Button {
+                    randomExample()
+                } label: {
+                    Label("Random triangle", systemImage: "die.face.5")
+                }
+            } else {
+                Button {
+                    tutorialStep = nil
+                    showCustomize = false
+                    isAmbient = true
+                } label: {
+                    Label("Ambient mode", systemImage: "sparkles")
+                }
             }
             Divider()
             Menu {
@@ -1941,17 +2160,27 @@ struct ContentView: View {
                 Label("Tutorials", systemImage: "graduationcap")
             }
             Button {
-                showSettings = true
+                customizeTab = .canvas
+                showCustomize = true
             } label: {
-                Label("Settings", systemImage: "gearshape")
+                Label("Canvas settings", systemImage: "gearshape")
             }
             Divider()
-            Button(role: .destructive, action: clearAll) {
-                Label("Clear all points", systemImage: "trash")
+            Button(role: .destructive) {
+                clearAll()
+            } label: {
+                Label("Clear canvas", systemImage: "trash")
             }
             .disabled(hullPoints.isEmpty && !hasRun)
+            Button(role: .destructive) {
+                showRestartConfirmation = true
+            } label: {
+                Label("Reset all settings…", systemImage: "arrow.counterclockwise")
+            }
         } label: {
             Image(systemName: "ellipsis")
+                .font(.subheadline.weight(.semibold))
+                .frame(minWidth: 24, minHeight: 20)
         }
         .glassMenuButton()
         .accessibilityLabel("More options")
@@ -1964,19 +2193,23 @@ struct ContentView: View {
             Canvas { context, size in
                 draw(in: &context, size: size, at: timeline.date)
             }
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         }
         .background(palette.background)
         .onGeometryChange(for: CGSize.self) { proxy in
             proxy.size
         } action: { newSize in
             canvasSize = newSize
-            if queryPoint == nil, newSize != .zero {
-                queryPoint = CGPoint(x: newSize.width / 2, y: newSize.height / 2)
-            }
-            // Iterates are hull-relative, so a size change only matters for
-            // seeding them once a hull exists (e.g. in seeded previews).
-            if newSize != .zero, startPoints.isEmpty {
-                syncIteratesToHull()
+            guard newSize.width >= 200, newSize.height >= 200 else { return }
+            if !hasUserEditedCanvas && tutorialStep == nil && !hasResult {
+                seedStarterCanvas(for: mode, in: newSize)
+            } else {
+                if queryPoint == nil {
+                    queryPoint = CGPoint(x: newSize.width / 2, y: newSize.height / 2)
+                }
+                if startPoints.isEmpty {
+                    syncIteratesToHull()
+                }
             }
         }
         .onTapGesture { location in
@@ -1986,27 +2219,39 @@ struct ContentView: View {
             }
             if isPaintingWedges {
                 if let index = wedgeIndex(at: location) {
+                    recordUndoSnapshot()
                     wedgeOverrides[index] = paintColor
                 }
                 return
             }
-            guard target(near: location) == nil else { return }
+            if let hit = target(near: location) {
+                switch hit {
+                case .hull:
+                    selectedPoint = (selectedPoint == hit) ? nil : hit
+                case .start where isEditingIterates:
+                    selectedPoint = (selectedPoint == hit) ? nil : hit
+                default:
+                    selectedPoint = nil
+                }
+                return
+            }
+            if selectedPoint != nil {
+                selectedPoint = nil
+            }
             if isEditingIterates {
                 let hull = convexHull(of: hullPoints)
                 guard hull.count >= 3 else { return }
-                // Iterates live inside the hull; a tap outside is rejected
-                // with a transient warning rather than silently moved.
                 guard isInsideConvexHull(location, hull: hull) else {
                     withAnimation(.spring(duration: 0.3)) { showOutsideHullWarning = true }
                     outsideHullWarningNonce += 1
                     return
                 }
+                recordUndoSnapshot()
                 startPoints.append(location)
                 iterateScheme = .custom
             } else {
-                // Basic mode is exactly one triangle; extra taps do nothing
-                // (the status chip explains the corners are draggable).
                 guard mode != .basic || hullPoints.count < 3 else { return }
+                recordUndoSnapshot()
                 hullPoints.append(location)
                 syncIteratesToHull()
                 if tutorialStep == .placeTriangle && convexHull(of: hullPoints).count >= 3 {
@@ -2026,8 +2271,14 @@ struct ContentView: View {
                 if !dragResolved {
                     activeDrag = target(near: value.startLocation)
                     dragResolved = true
+                    didRecordDragUndo = false
                 }
                 guard let activeDrag else { return }
+                if !didRecordDragUndo {
+                    recordUndoSnapshot()
+                    didRecordDragUndo = true
+                    selectedPoint = nil
+                }
                 switch activeDrag {
                 case .query:
                     queryPoint = value.location
@@ -2036,18 +2287,11 @@ struct ContentView: View {
                     syncIteratesToHull()
                 case .start(let index) where startPoints.indices.contains(index):
                     startPoints[index] = clampToConvexHull(value.location, hull: convexHull(of: hullPoints))
-                    // Basic mode's single start is managed by syncIteratesToHull,
-                    // not the scheme; flipping to .custom here would silently
-                    // replace the other modes' default layouts with this one
-                    // point on the next mode switch.
                     if mode != .basic { iterateScheme = .custom }
                 default:
                     break
                 }
                 if tutorialStep == .tryOtherSide {
-                    // The teaching moment here is pressing Run and watching
-                    // the outcome; live-recomputing during the drag would
-                    // reveal the answer early. Clear the old run instead.
                     trajectories = []
                     runStart = nil
                 } else if hasResult {
@@ -2061,7 +2305,7 @@ struct ContentView: View {
                 }
                 activeDrag = nil
                 dragResolved = false
-                // Refine the coarse drag-time fields back to full resolution.
+                didRecordDragUndo = false
                 guard wasDragging else { return }
                 if mode == .partition, partitionField != nil {
                     rebuildPartition()
@@ -2307,13 +2551,123 @@ struct ContentView: View {
 
 
 
+    // MARK: Undo, snapshots & starter presets
+
+    private func currentSnapshot() -> CanvasSnapshot {
+        CanvasSnapshot(
+            hullPoints: hullPoints,
+            queryPoint: queryPoint,
+            startPoints: startPoints,
+            wedgeOverrides: wedgeOverrides,
+            iterateScheme: iterateScheme
+        )
+    }
+
+    private func applySnapshot(_ snapshot: CanvasSnapshot) {
+        hullPoints = snapshot.hullPoints
+        queryPoint = snapshot.queryPoint
+        startPoints = snapshot.startPoints
+        wedgeOverrides = snapshot.wedgeOverrides
+        iterateScheme = snapshot.iterateScheme
+    }
+
+    private func recordUndoSnapshot() {
+        hasUserEditedCanvas = true
+        let snapshot = currentSnapshot()
+        if undoStack.last == snapshot { return }
+        undoStack.append(snapshot)
+        if undoStack.count > 30 {
+            undoStack.removeFirst(undoStack.count - 30)
+        }
+    }
+
+    private func undo() {
+        guard let previous = undoStack.popLast() else { return }
+        selectedPoint = nil
+        applySnapshot(previous)
+        if convexHull(of: hullPoints).count < 3 {
+            trajectories = []
+            runStart = nil
+            isAnimating = false
+            cancelFieldBuild()
+            iterationField = nil
+            fieldImage = nil
+            partitionField = nil
+            partitionImage = nil
+            soundEngine.stop()
+        } else if hasResult {
+            recompute(animated: false)
+        }
+    }
+
+    private func removeSelectedPoint() {
+        guard let selected = selectedPoint else { return }
+        selectedPoint = nil
+        switch selected {
+        case .hull(let index) where hullPoints.indices.contains(index):
+            recordUndoSnapshot()
+            hullPoints.remove(at: index)
+            syncIteratesToHull()
+            if convexHull(of: hullPoints).count < 3 {
+                trajectories = []
+                runStart = nil
+                isAnimating = false
+                cancelFieldBuild()
+                iterationField = nil
+                fieldImage = nil
+                partitionField = nil
+                partitionImage = nil
+                soundEngine.stop()
+            } else if hasResult {
+                recompute(animated: false)
+            }
+        case .start(let index) where startPoints.indices.contains(index):
+            recordUndoSnapshot()
+            startPoints.remove(at: index)
+            iterateScheme = .custom
+            if startPoints.isEmpty {
+                trajectories = []
+                runStart = nil
+                isAnimating = false
+                soundEngine.stop()
+            } else if hasResult {
+                recompute(animated: false)
+            }
+        default:
+            break
+        }
+    }
+
+    /// Seeds a ready-to-run starter configuration centered in the canvas so
+    /// first launch and mode switches feel immediately interactive.
+    private func seedStarterCanvas(for targetMode: AppMode, in size: CGSize) {
+        let cx = size.width / 2
+        let cy = size.height * 0.48
+        let radius = min(size.width * 0.36, size.height * 0.24)
+        wedgeOverrides = [:]
+        if targetMode == .basic {
+            hullPoints = [
+                CGPoint(x: cx, y: cy - radius),
+                CGPoint(x: cx + radius * 0.92, y: cy + radius * 0.72),
+                CGPoint(x: cx - radius * 0.92, y: cy + radius * 0.72)
+            ]
+            queryPoint = CGPoint(x: cx + radius * 0.16, y: cy + radius * 0.12)
+            startPoints = [CGPoint(x: cx - radius * 0.44, y: cy + radius * 0.44)]
+        } else {
+            // Regular pentagon with a slightly off-center target so the very
+            // first Studio run produces a clean, balanced composition.
+            hullPoints = (0..<5).map { i in
+                let angle = -CGFloat.pi / 2 + CGFloat(i) * 2 * .pi / 5
+                return CGPoint(x: cx + radius * cos(angle),
+                               y: cy + radius * sin(angle))
+            }
+            queryPoint = CGPoint(x: cx + radius * 0.12, y: cy + radius * 0.08)
+            syncIteratesToHull()
+        }
+    }
+
     private func recompute(animated: Bool) {
         guard let p = queryPoint, !hullPoints.isEmpty, canvasSize != .zero else { return }
-        // A deliberate Run brings back any chips the user had hidden; the
-        // silent recomputes behind drags and setting changes leave them be.
-        if animated { dismissedChips = [] }
-        // Partition mode has no trajectories: Run builds the iteration-count
-        // shading over the hull instead.
         if mode == .partition {
             rebuildPartition(coarse: activeDrag != nil)
             runStart = nil
@@ -2321,9 +2675,6 @@ struct ContentView: View {
             soundEngine.stop()
             return
         }
-        // A random scheme samples a fresh set on every animated run, so each
-        // Run/Replay composes a new picture. Basic mode's single start stays
-        // where the user put it.
         if animated, mode != .basic, iterateScheme.isRandom,
            let fresh = iterateScheme.points(inHull: convexHull(of: hullPoints), vertices: hullPoints, count: iterateCount),
            !fresh.isEmpty {
@@ -2335,10 +2686,6 @@ struct ContentView: View {
                                                  strategy: stepStrategy, blockSize: blockSize)
             return Trajectory(points: result.points, steps: result.steps, outcome: result.outcome)
         }
-        // Points of S inside the hull (or on an edge without being a corner)
-        // never shape the outline and are rarely chosen as pivots, so they
-        // would sit idle. In Studio each one launches its own trajectory,
-        // unless an iterate already starts there (as with Points of S).
         if mode == .paths, traceInteriorPoints {
             let hull = convexHull(of: hullPoints)
             let interior = hullPoints.filter { point in
@@ -2353,8 +2700,6 @@ struct ContentView: View {
         }
         rebuildIterationField(coarse: activeDrag != nil)
         if animated, mode == .basic, manualStepping {
-            // Manual stepping: nothing moves until the user asks for the
-            // first step. The card takes over from the timeline and score.
             showPivotExplanation = true
             revealedSteps = 0
             reviewedStep = 0
@@ -2365,8 +2710,6 @@ struct ContentView: View {
                 withAnimation(.spring(duration: 0.35)) { tutorialStep = .watchTrace }
             }
         } else if animated {
-            // A fresh run brings the explanation back and parks the review
-            // on the final step, where the trace ends up.
             showPivotExplanation = true
             reviewedStep = max((trajectories.first?.steps.count ?? 1) - 1, 0)
             runStart = Date()
@@ -2402,6 +2745,8 @@ struct ContentView: View {
     /// Empties the iterate set so the user can place a fresh one by hand.
     /// The trajectories go with it — they were traced from the old starts.
     private func clearIterates() {
+        recordUndoSnapshot()
+        selectedPoint = nil
         startPoints = []
         iterateScheme = .custom
         trajectories = []
@@ -2410,8 +2755,11 @@ struct ContentView: View {
         soundEngine.stop()
     }
 
-    private func clearAll() {
-        dismissedChips = []
+    private func clearAll(recordUndo: Bool = true) {
+        if recordUndo && (!hullPoints.isEmpty || !wedgeOverrides.isEmpty) {
+            recordUndoSnapshot()
+        }
+        selectedPoint = nil
         hullPoints = []
         trajectories = []
         runStart = nil
@@ -2431,20 +2779,20 @@ struct ContentView: View {
         }
     }
 
-    /// Returns the app to the state it had on first launch: an empty canvas
-    /// with every mode, strategy, coloring, and appearance choice back at its
-    /// default. The custom palette's colors and the "seen help" flag are the
-    /// only things kept — both are the user's own work, not navigation state.
+    /// Returns the app to its clean default state: starter triangle in Learn
+    /// mode with every strategy, coloring, and appearance setting restored.
     private func restart() {
-        // Leave whatever is on top of the canvas first.
         tutorialStep = nil
         isAmbient = false
-        showSettings = false
+        showCustomize = false
         showPaletteEditor = false
-        showInfo = false
-        showHelp = false
+        showGuide = false
         isSavingToPhotos = false
         didSaveToPhotos = false
+        savedCanvasByMode = [:]
+        undoStack = []
+        selectedPoint = nil
+        hasUserEditedCanvas = false
         // Mode and algorithm choices.
         mode = .basic
         coloringMode = .paths
@@ -2464,15 +2812,20 @@ struct ContentView: View {
         pointMarkerSize = 6.0
         showBisector = false
         soundOn = true
-        showChips = false
+        showVerdict = true
+        useStoryIcons = false
         traceInteriorPoints = true
         exportResolution = .high
-        // Finally the canvas itself: points, iterates, fields, and sound.
-        clearAll()
+        clearAll(recordUndo: false)
+        if canvasSize != .zero {
+            seedStarterCanvas(for: .basic, in: canvasSize)
+        }
     }
 
-    private func randomExample() {
+    private func randomExample(recordUndo: Bool = true) {
         guard canvasSize != .zero else { return }
+        if recordUndo { recordUndoSnapshot() }
+        selectedPoint = nil
         let w = canvasSize.width
         let h = canvasSize.height
         hullPoints = (0..<(mode == .basic ? 3 : Int.random(in: 5...8))).map { _ in
@@ -2603,6 +2956,8 @@ struct ContentView: View {
             })
         }
 
+        recordUndoSnapshot()
+        selectedPoint = nil
         hullPoints = points
         syncIteratesToHull()
         recompute(animated: true)
@@ -2690,65 +3045,73 @@ struct ContentView: View {
     }
 
     private func posterSheet(for poster: PosterImage) -> some View {
-        VStack(spacing: 24) {
-            poster.image
-                .resizable()
-                .scaledToFit()
-                .clipShape(RoundedRectangle(cornerRadius: 10))
-                .shadow(color: .black.opacity(0.25), radius: 14, y: 6)
+        ScrollView {
+            VStack(spacing: 20) {
+                poster.image
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxHeight: isAccessibilityText ? 260 : 380)
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                    .shadow(color: .black.opacity(0.25), radius: 14, y: 6)
+                    .padding(.horizontal, 24)
+                    .opacity(isRenderingPoster ? 0.4 : 1)
+                    .overlay {
+                        if isRenderingPoster {
+                            ProgressView("Rendering \(exportResolution.rawValue)…")
+                                .padding(16)
+                                .glassEffect(in: .rect(cornerRadius: 16))
+                        }
+                    }
+                    .animation(.easeInOut(duration: 0.2), value: isRenderingPoster)
+
+                VStack(spacing: 8) {
+                    Picker("Resolution", selection: $exportResolution) {
+                        ForEach(ExportResolution.allCases) { resolution in
+                            Text(resolution.rawValue).tag(resolution)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    Text("\(Int(poster.pixelSize.width)) × \(Int(poster.pixelSize.height)) px")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .contentTransition(.numericText())
+                        .multilineTextAlignment(.center)
+                }
                 .padding(.horizontal, 24)
-                .opacity(isRenderingPoster ? 0.4 : 1)
-                .overlay {
-                    if isRenderingPoster {
-                        ProgressView("Rendering \(exportResolution.rawValue)…")
-                            .padding(16)
-                            .glassEffect()
-                    }
-                }
-                .animation(.easeInOut(duration: 0.2), value: isRenderingPoster)
+                .disabled(isRenderingPoster)
 
-            VStack(spacing: 8) {
-                Picker("Resolution", selection: $exportResolution) {
-                    ForEach(ExportResolution.allCases) { resolution in
-                        Text(resolution.rawValue).tag(resolution)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                Text("\(Int(poster.pixelSize.width)) × \(Int(poster.pixelSize.height)) px")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .contentTransition(.numericText())
-            }
-            .padding(.horizontal, 24)
-            .disabled(isRenderingPoster)
-
-            ShareLink(
-                item: poster.image,
-                preview: SharePreview("Triangulography — \(palette.name)", image: poster.image)
-            ) {
-                Label("Share poster", systemImage: "square.and.arrow.up")
-                    .frame(minWidth: 160)
-            }
-            .buttonStyle(.glassProminent)
-            .disabled(isRenderingPoster)
-
-            Button {
-                saveToPhotos(poster)
-            } label: {
-                if isSavingToPhotos {
-                    ProgressView()
-                        .frame(minWidth: 160)
-                } else {
-                    Label(didSaveToPhotos ? "Saved" : "Save to Photos",
-                          systemImage: didSaveToPhotos ? "checkmark" : "square.and.arrow.down")
+                ShareLink(
+                    item: poster.image,
+                    preview: SharePreview("Triangulography — \(palette.name)", image: poster.image)
+                ) {
+                    Label("Share poster", systemImage: "square.and.arrow.up")
+                        .multilineTextAlignment(.center)
                         .frame(minWidth: 160)
                 }
+                .buttonStyle(.glassProminent)
+                .disabled(isRenderingPoster)
+
+                Button {
+                    saveToPhotos(poster)
+                } label: {
+                    if isSavingToPhotos {
+                        ProgressView()
+                            .frame(minWidth: 160)
+                    } else {
+                        Label(didSaveToPhotos ? "Saved" : "Save to Photos",
+                              systemImage: didSaveToPhotos ? "checkmark" : "square.and.arrow.down")
+                            .multilineTextAlignment(.center)
+                            .frame(minWidth: 160)
+                    }
+                }
+                .buttonStyle(.glass)
+                .disabled(isRenderingPoster || isSavingToPhotos || didSaveToPhotos)
             }
-            .buttonStyle(.glass)
-            .disabled(isRenderingPoster || isSavingToPhotos || didSaveToPhotos)
+            .padding(.vertical, 28)
+            .frame(maxWidth: .infinity)
         }
-        .padding(.vertical, 28)
+        .scrollBounceBehavior(.basedOnSize)
         .mediumOrLargeDetents()
         .onChange(of: exportResolution) { _, _ in
             // Re-render the poster at the newly chosen scale.
@@ -2786,6 +3149,20 @@ struct ContentView: View {
 
     // MARK: Drawing
 
+    private var drawsStoryTrajectories: Bool {
+        useStoryIcons
+            && hasRun
+            && !isEditingIterates
+            && (mode == .basic || (mode == .paths && coloringMode != .intensity))
+    }
+
+    private func spideyHasCaughtGoblin(at progress: Double) -> Bool {
+        guard drawsStoryTrajectories, queryPoint != nil else { return false }
+        return trajectories.contains { trajectory in
+            trajectory.outcome == .converged && progress >= Double(max(trajectory.points.count - 1, 0))
+        }
+    }
+
     private func draw(in context: inout GraphicsContext, size: CGSize, at date: Date) {
         let progress: Double
         if isAnimating, let start = runStart {
@@ -2795,6 +3172,7 @@ struct ContentView: View {
         } else {
             progress = .infinity
         }
+        let spideyWon = spideyHasCaughtGoblin(at: progress)
         switch mode {
         case .paths:
             switch coloringMode {
@@ -2828,7 +3206,10 @@ struct ContentView: View {
         }
         drawStartPoints(in: &context)
         drawHullPoints(in: &context)
-        drawQueryPoint(in: &context)
+        drawQueryPoint(in: &context, spideyWon: spideyWon)
+        if drawsStoryTrajectories {
+            drawStoryTrajectoryIcons(in: &context, upTo: progress, spideyWon: spideyWon)
+        }
     }
 
     /// Basic mode's pivot demonstration. While the trace animates, a dashed
@@ -2897,10 +3278,16 @@ struct ContentView: View {
             if finished {
                 // Where the iterate stood when this step was taken.
                 let origin = points[index]
-                let halo = CGRect(x: origin.x - 7, y: origin.y - 7, width: 14, height: 14)
+                let haloRadius: CGFloat = useStoryIcons
+                    ? StoryIcons.iconRadius(for: pointMarkerSize) + 4
+                    : 7
+                let halo = CGRect(x: origin.x - haloRadius, y: origin.y - haloRadius,
+                                  width: haloRadius * 2, height: haloRadius * 2)
                 context.stroke(Path(ellipseIn: halo), with: .color(palette.target), lineWidth: 2)
             }
-            let ringRadius = pointMarkerSize + 7
+            let ringRadius = useStoryIcons
+                ? StoryIcons.iconRadius(for: pointMarkerSize) + 5
+                : pointMarkerSize + 7
             for receiver in step.receivers {
                 let ring = CGRect(x: receiver.x - ringRadius, y: receiver.y - ringRadius,
                                   width: ringRadius * 2, height: ringRadius * 2)
@@ -2988,20 +3375,63 @@ struct ContentView: View {
             guard isEditingIterates || (hasRun && coloringMode != .intensity) else { return }
         }
         for (index, point) in startPoints.enumerated() {
+            let isDragging = activeDrag == .start(index)
+            let isSelected = selectedPoint == .start(index)
+            if useStoryIcons {
+                let r = StoryIcons.iconRadius(for: pointMarkerSize, isDragging: isDragging)
+                if isDragging {
+                    let halo = CGRect(x: point.x - (r + 12), y: point.y - (r + 12),
+                                      width: (r + 12) * 2, height: (r + 12) * 2)
+                    context.fill(Path(ellipseIn: halo), with: .color(Color.red.opacity(0.14)))
+                    context.stroke(Path(ellipseIn: halo), with: .color(Color.red.opacity(0.45)), lineWidth: 1.5)
+                }
+                if isSelected {
+                    let ringRadius = r + 5
+                    let ring = CGRect(x: point.x - ringRadius, y: point.y - ringRadius,
+                                      width: ringRadius * 2, height: ringRadius * 2)
+                    context.stroke(Path(ellipseIn: ring), with: .color(palette.target), lineWidth: 2.5)
+                } else if isEditingIterates {
+                    let ringRadius = r + 4
+                    let ring = CGRect(x: point.x - ringRadius, y: point.y - ringRadius,
+                                      width: ringRadius * 2, height: ringRadius * 2)
+                    context.stroke(Path(ellipseIn: ring), with: .color(palette.line.opacity(0.35)), lineWidth: 2)
+                }
+                // Once a run is active, `drawStoryTrajectoryIcons` fades the
+                // starting iterate naturally as Spider-Man swings away from it.
+                if !drawsStoryTrajectories || isDragging {
+                    StoryIcons.drawSpiderMan(at: point, radius: r, outlineColor: palette.background, in: &context)
+                }
+                if mode == .basic {
+                    let label = Text("I")
+                        .font(.footnote.bold())
+                        .foregroundStyle(palette.line)
+                    context.draw(label, at: CGPoint(x: point.x + r + 8, y: point.y - r - 4))
+                }
+                continue
+            }
             let base = pointMarkerSize * 0.8
-            let half: CGFloat = activeDrag == .start(index) ? base + 3 : base
+            let half: CGFloat = isDragging ? base + 3 : base
+            if isDragging {
+                let halo = CGRect(x: point.x - 26, y: point.y - 26, width: 52, height: 52)
+                context.fill(Path(ellipseIn: halo), with: .color(palette.line.opacity(0.14)))
+                context.stroke(Path(ellipseIn: halo), with: .color(palette.line.opacity(0.45)), lineWidth: 1.5)
+            }
             let square = CGRect(x: point.x - half, y: point.y - half,
                                 width: half * 2, height: half * 2)
-            context.fill(Path(roundedRect: square, cornerRadius: 1), with: .color(palette.line))
+            context.fill(Path(roundedRect: square, cornerRadius: 1.5), with: .color(palette.line))
             if mode == .basic {
-                // Name the iterate so the explanations can refer to it,
-                // lettered like the corners.
                 let label = Text("I")
                     .font(.footnote.bold())
                     .foregroundStyle(palette.line)
                 context.draw(label, at: CGPoint(x: point.x + half + 9, y: point.y - half - 6))
             }
-            if isEditingIterates {
+            if isSelected {
+                context.stroke(
+                    Path(roundedRect: square.insetBy(dx: -5, dy: -5), cornerRadius: 3),
+                    with: .color(palette.target),
+                    lineWidth: 2.5
+                )
+            } else if isEditingIterates {
                 context.stroke(
                     Path(roundedRect: square.insetBy(dx: -4, dy: -4), cornerRadius: 2),
                     with: .color(palette.line.opacity(0.35)),
@@ -3024,13 +3454,48 @@ struct ContentView: View {
 
     private func drawHullPoints(in context: inout GraphicsContext) {
         for (index, point) in hullPoints.enumerated() {
-            let radius: CGFloat = activeDrag == .hull(index) ? pointMarkerSize + 3 : pointMarkerSize
+            let isDragging = activeDrag == .hull(index)
+            let isSelected = selectedPoint == .hull(index)
+            if useStoryIcons {
+                let r = StoryIcons.iconRadius(for: pointMarkerSize, isDragging: isDragging)
+                if isDragging {
+                    let halo = CGRect(x: point.x - (r + 12), y: point.y - (r + 12),
+                                      width: (r + 12) * 2, height: (r + 12) * 2)
+                    context.fill(Path(ellipseIn: halo), with: .color(palette.vertex.opacity(0.16)))
+                    context.stroke(Path(ellipseIn: halo), with: .color(palette.vertex.opacity(0.45)), lineWidth: 1.5)
+                }
+                if isSelected {
+                    let ringRadius = r + 5
+                    let ring = CGRect(x: point.x - ringRadius, y: point.y - ringRadius,
+                                      width: ringRadius * 2, height: ringRadius * 2)
+                    context.stroke(Path(ellipseIn: ring), with: .color(palette.target), lineWidth: 2.5)
+                }
+                StoryIcons.drawBuilding(at: point, radius: r, outlineColor: palette.background, in: &context)
+                if mode == .basic {
+                    let label = Text(vertexName(index))
+                        .font(.footnote.bold())
+                        .foregroundStyle(palette.line)
+                    context.draw(label, at: CGPoint(x: point.x + r + 8, y: point.y - r - 4))
+                }
+                continue
+            }
+            let radius: CGFloat = isDragging ? pointMarkerSize + 3 : pointMarkerSize
+            if isDragging {
+                let halo = CGRect(x: point.x - 26, y: point.y - 26, width: 52, height: 52)
+                context.fill(Path(ellipseIn: halo), with: .color(palette.vertex.opacity(0.16)))
+                context.stroke(Path(ellipseIn: halo), with: .color(palette.vertex.opacity(0.45)), lineWidth: 1.5)
+            }
+            if isSelected {
+                let ringRadius = radius + 6
+                let ring = CGRect(x: point.x - ringRadius, y: point.y - ringRadius,
+                                  width: ringRadius * 2, height: ringRadius * 2)
+                context.stroke(Path(ellipseIn: ring), with: .color(palette.target), lineWidth: 2.5)
+            }
             let rect = CGRect(x: point.x - radius, y: point.y - radius,
                               width: radius * 2, height: radius * 2)
             context.fill(Path(ellipseIn: rect), with: .color(palette.vertex))
             context.stroke(Path(ellipseIn: rect), with: .color(palette.background), lineWidth: 2)
             if mode == .basic {
-                // Letter the corners so the pivot explanation can name them.
                 let label = Text(vertexName(index))
                     .font(.footnote.bold())
                     .foregroundStyle(palette.line)
@@ -3039,20 +3504,56 @@ struct ContentView: View {
         }
     }
 
-    private func drawQueryPoint(in context: inout GraphicsContext) {
+    private func drawQueryPoint(in context: inout GraphicsContext, spideyWon: Bool = false) {
         guard let p = queryPoint else { return }
+        let isDragging = activeDrag == .query
+        if useStoryIcons {
+            let r = StoryIcons.iconRadius(for: pointMarkerSize, isDragging: isDragging)
+            if isDragging {
+                let haloRadius = spideyWon ? r * 2.15 : (r + 13)
+                let halo = CGRect(x: p.x - haloRadius, y: p.y - haloRadius,
+                                  width: haloRadius * 2, height: haloRadius * 2)
+                context.fill(Path(ellipseIn: halo), with: .color((spideyWon ? Color.orange : Color.green).opacity(0.16)))
+                context.stroke(Path(ellipseIn: halo), with: .color((spideyWon ? Color.orange : Color.green).opacity(0.5)), lineWidth: 1.5)
+            }
+            // When Spider-Man has landed on Green Goblin, `drawStoryTrajectoryIcons`
+            // draws the comic BANG starburst with Spider-Man triumphantly on top.
+            if !spideyWon {
+                StoryIcons.drawGreenGoblin(at: p, radius: r, outlineColor: palette.background, in: &context)
+            }
+            if mode == .basic {
+                let label = Text("p")
+                    .font(.footnote.bold())
+                    .foregroundStyle(palette.line)
+                let offset = spideyWon ? r * 1.95 : r
+                context.draw(label, at: CGPoint(x: p.x + offset + 8, y: p.y - offset - 4))
+            }
+            return
+        }
         let base = pointMarkerSize * 0.8
-        let radius: CGFloat = activeDrag == .query ? base + 3 : base
+        let radius: CGFloat = isDragging ? base + 3 : base
+        if isDragging {
+            let halo = CGRect(x: p.x - 28, y: p.y - 28, width: 56, height: 56)
+            context.fill(Path(ellipseIn: halo), with: .color(palette.target.opacity(0.16)))
+            context.stroke(Path(ellipseIn: halo), with: .color(palette.target.opacity(0.5)), lineWidth: 1.5)
+        }
+        // Bullseye outer ring makes target p immediately distinguishable from
+        // hull vertices even in Studio mode where letters are hidden.
+        let ringRadius = radius + 4.5
+        let ringRect = CGRect(x: p.x - ringRadius, y: p.y - ringRadius,
+                              width: ringRadius * 2, height: ringRadius * 2)
+        context.stroke(Path(ellipseIn: ringRect), with: .color(palette.background), lineWidth: 3.5)
+        context.stroke(Path(ellipseIn: ringRect), with: .color(palette.target), lineWidth: 2)
+
         let rect = CGRect(x: p.x - radius, y: p.y - radius,
                           width: radius * 2, height: radius * 2)
         context.fill(Path(ellipseIn: rect), with: .color(palette.target))
-        context.stroke(Path(ellipseIn: rect), with: .color(palette.background), lineWidth: 2)
+        context.stroke(Path(ellipseIn: rect), with: .color(palette.background), lineWidth: 1.75)
         if mode == .basic {
-            // Name the target the way the paper does.
             let label = Text("p")
                 .font(.footnote.bold())
                 .foregroundStyle(palette.line)
-            context.draw(label, at: CGPoint(x: p.x + radius + 9, y: p.y - radius - 6))
+            context.draw(label, at: CGPoint(x: p.x + ringRadius + 8, y: p.y - ringRadius - 4))
         }
     }
 
@@ -3076,8 +3577,10 @@ struct ContentView: View {
 
             let fullyRevealed = progress >= Double(points.count - 1)
 
-            // Glowing tip while the trace is still moving.
-            if !fullyRevealed, let tip {
+            // Glowing tip while the trace is still moving (Spider-Man theme icons
+            // render their fading trail and active/final icons on top in
+            // `drawStoryTrajectoryIcons`).
+            if !useStoryIcons, !fullyRevealed, let tip {
                 let halo = CGRect(x: tip.x - 6, y: tip.y - 6, width: 12, height: 12)
                 context.fill(Path(ellipseIn: halo), with: .color(palette.line.opacity(0.3)))
                 let head = CGRect(x: tip.x - 3.5, y: tip.y - 3.5, width: 7, height: 7)
@@ -3093,19 +3596,153 @@ struct ContentView: View {
                     if showBisector, let p = queryPoint {
                         drawBisector(between: last, and: p, in: &context)
                     }
-                    var cross = Path()
-                    cross.move(to: CGPoint(x: last.x - 6, y: last.y - 6))
-                    cross.addLine(to: CGPoint(x: last.x + 6, y: last.y + 6))
-                    cross.move(to: CGPoint(x: last.x + 6, y: last.y - 6))
-                    cross.addLine(to: CGPoint(x: last.x - 6, y: last.y + 6))
-                    context.stroke(cross, with: .color(palette.line), lineWidth: 3)
+                    if !useStoryIcons {
+                        var cross = Path()
+                        cross.move(to: CGPoint(x: last.x - 6, y: last.y - 6))
+                        cross.addLine(to: CGPoint(x: last.x + 6, y: last.y + 6))
+                        cross.move(to: CGPoint(x: last.x + 6, y: last.y - 6))
+                        cross.addLine(to: CGPoint(x: last.x - 6, y: last.y + 6))
+                        context.stroke(cross, with: .color(palette.line), lineWidth: 3)
+                    }
                 case .exhausted:
-                    let ring = CGRect(x: last.x - 5, y: last.y - 5, width: 10, height: 10)
-                    context.stroke(Path(ellipseIn: ring), with: .color(palette.line), lineWidth: 2.5)
+                    if !useStoryIcons {
+                        let ring = CGRect(x: last.x - 5, y: last.y - 5, width: 10, height: 10)
+                        context.stroke(Path(ellipseIn: ring), with: .color(palette.line), lineWidth: 2.5)
+                    }
                 case .converged:
                     break
                 }
             }
+        }
+    }
+
+    /// Topmost Spider-Man pass for active and completed runs:
+    /// 1. Gradually fading Spidey afterimages across the most recent past iterations.
+    /// 2. Spider-Man always drawn at full opacity in his current or final position.
+    /// 3. A comic "BANG!" starburst with Spider-Man triumphantly on top whenever
+    ///    he lands on Green Goblin.
+    private func drawStoryTrajectoryIcons(
+        in context: inout GraphicsContext,
+        upTo progress: Double,
+        spideyWon: Bool
+    ) {
+        let baseRadius = StoryIcons.iconRadius(for: pointMarkerSize)
+        let trailWindow: Double = 6.5
+
+        // Pass 1: Gradually fading Spidey icons from the last iterations.
+        for trajectory in trajectories {
+            let points = trajectory.points
+            guard points.count > 1 else { continue }
+            let lastIdx = points.count - 1
+            let activeStep = min(progress, Double(lastIdx))
+            let currentPos = partialPolyline(points, upTo: progress).1 ?? points[lastIdx]
+            let latestCompleted = min(Int(floor(activeStep)), lastIdx)
+
+            var lastDrawnPoint = currentPos
+            var ghostsToDraw: [(point: CGPoint, radius: CGFloat, opacity: Double)] = []
+            let maxGhosts = 5
+
+            for i in stride(from: latestCompleted, through: 0, by: -1) {
+                if ghostsToDraw.count >= maxGhosts { break }
+                let stepsBack = activeStep - Double(i)
+                if stepsBack <= 0.05 { continue }
+
+                let pt = points[i]
+                // Avoid stacking muddy duplicates when converging steps bunch together.
+                let minGapFromTip = baseRadius * (spideyWon && trajectory.outcome == .converged ? 1.15 : 0.65)
+                if distance(pt, currentPos) < minGapFromTip { continue }
+                if distance(pt, lastDrawnPoint) < baseRadius * 0.60 { continue }
+
+                // Discount any skipped micro-steps near convergence so the last
+                // visible iterations still form a smooth, evenly fading trail.
+                let skippedSteps = max(0, Int(floor(stepsBack)) - (ghostsToDraw.count + 1))
+                let adjustedStepsBack = stepsBack - Double(skippedSteps)
+                if adjustedStepsBack >= trailWindow { break }
+
+                let t = max(0, 1.0 - adjustedStepsBack / trailWindow)
+                let alpha = 0.65 * pow(t, 1.45)
+                let ghostRadius = max(8, baseRadius * (0.74 + 0.20 * t))
+                ghostsToDraw.append((pt, ghostRadius, alpha))
+                lastDrawnPoint = pt
+            }
+
+            // Draw oldest → newest so fresher ghosts layer cleanly over older ones.
+            for ghost in ghostsToDraw.reversed() {
+                context.drawLayer { layer in
+                    layer.opacity = ghost.opacity
+                    StoryIcons.drawSpiderMan(
+                        at: ghost.point,
+                        radius: ghost.radius,
+                        outlineColor: palette.background,
+                        in: &layer
+                    )
+                }
+            }
+        }
+
+        // Pass 2: Current / final Spider-Man icon (always visible at 100% opacity).
+        for trajectory in trajectories {
+            let points = trajectory.points
+            guard let last = points.last else { continue }
+            let fullyRevealed = progress >= Double(points.count - 1)
+
+            if !fullyRevealed, let tip = partialPolyline(points, upTo: progress).1 {
+                StoryIcons.drawSpiderMan(
+                    at: tip,
+                    radius: baseRadius,
+                    outlineColor: palette.background,
+                    in: &context
+                )
+            } else {
+                switch trajectory.outcome {
+                case .converged:
+                    // Rendered once at Green Goblin's position with the Victory Bang below.
+                    if queryPoint == nil {
+                        StoryIcons.drawVictoryBang(
+                            at: last,
+                            radius: baseRadius,
+                            outlineColor: palette.background,
+                            in: &context
+                        )
+                    }
+                case .witness:
+                    StoryIcons.drawSpiderMan(
+                        at: last,
+                        radius: baseRadius,
+                        outlineColor: palette.background,
+                        in: &context
+                    )
+                    StoryIcons.drawWitnessBadge(
+                        at: last,
+                        iconRadius: baseRadius,
+                        backgroundColor: palette.background,
+                        lineColor: palette.line,
+                        in: &context
+                    )
+                case .exhausted:
+                    let ringR = baseRadius + 4
+                    let ring = CGRect(x: last.x - ringR, y: last.y - ringR,
+                                      width: ringR * 2, height: ringR * 2)
+                    context.stroke(Path(ellipseIn: ring), with: .color(palette.line.opacity(0.6)), lineWidth: 2)
+                    StoryIcons.drawSpiderMan(
+                        at: last,
+                        radius: baseRadius,
+                        outlineColor: palette.background,
+                        in: &context
+                    )
+                }
+            }
+        }
+
+        // Pass 3: Victory Bang with Spider-Man on top when he lands on Green Goblin!
+        if spideyWon, let p = queryPoint {
+            let r = StoryIcons.iconRadius(for: pointMarkerSize, isDragging: activeDrag == .query)
+            StoryIcons.drawVictoryBang(
+                at: p,
+                radius: r,
+                outlineColor: palette.background,
+                in: &context
+            )
         }
     }
 
@@ -3249,4 +3886,39 @@ struct ContentView: View {
         ],
         seedQueryPoint: CGPoint(x: 220, y: 280)
     )
+}
+
+#Preview("Large Text") {
+    ContentView()
+        .environment(\.dynamicTypeSize, .accessibility3)
+}
+
+/// Sizes tightly to `content`'s natural height, and only introduces vertical
+/// scrolling when the content actually exceeds `maxHeight`.
+private struct FittingScrollBox<Content: View>: View {
+    let maxHeight: CGFloat
+    @ViewBuilder let content: () -> Content
+    @State private var contentHeight: CGFloat = 0
+
+    var body: some View {
+        let measured = content()
+            .fixedSize(horizontal: false, vertical: true)
+            .onGeometryChange(for: CGFloat.self) { proxy in
+                proxy.size.height
+            } action: { newHeight in
+                if abs(newHeight - contentHeight) > 0.5 {
+                    contentHeight = newHeight
+                }
+            }
+
+        if contentHeight > maxHeight {
+            ScrollView {
+                measured
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(height: maxHeight)
+        } else {
+            measured
+        }
+    }
 }
